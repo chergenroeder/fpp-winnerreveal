@@ -42,6 +42,8 @@ class _Stub:
         self.feed = dict(FEED)
         self.marquee_output = True
         self.marquee_log = []
+        self.scroller_output = True
+        self.scroller_log = []
         stub = self
 
         class H(BaseHTTPRequestHandler):
@@ -63,6 +65,8 @@ class _Stub:
                     return self._json(200, stub.feed)
                 if self.path == "/api/plugin/showmarquee/config":
                     return self._json(200, {"global": {"enable_output": stub.marquee_output}})
+                if self.path == "/api/plugin/matrixscroller/config":
+                    return self._json(200, {"global": {"enable_output": stub.scroller_output}, "panels": []})
                 self._json(404, {})
 
             def do_POST(self):
@@ -72,6 +76,10 @@ class _Stub:
                     stub.marquee_output = bool(body["enable_output"])
                     stub.marquee_log.append(stub.marquee_output)
                     return self._json(200, {"enable_output": stub.marquee_output})
+                if self.path == "/api/plugin/matrixscroller/output":
+                    stub.scroller_output = bool(body["enable"])
+                    stub.scroller_log.append(stub.scroller_output)
+                    return self._json(200, {"status": "ok"})
                 self._json(404, {})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
@@ -85,6 +93,7 @@ class RevealTest(unittest.TestCase):
         cls.fpp = FakeFPP(os.environ["WR_SHM_DIR"], {"Matrix": (192, 96)}).start()
         cls.stub = _Stub()
         wr.MARQUEE_API = cls.stub.base + "/api/plugin/showmarquee"
+        wr.SCROLLER_API = cls.stub.base + "/api/plugin/matrixscroller"
         cls.d = wr.RevealDaemon()
         wr._daemon = cls.d
         server = wr._Server(("127.0.0.1", 0), wr.ApiHandler)
@@ -116,8 +125,12 @@ class RevealTest(unittest.TestCase):
         self.stub.feed = dict(FEED)
         self.stub.marquee_output = True
         self.stub.marquee_log.clear()
+        self.stub.scroller_output = True
+        self.stub.scroller_log.clear()
+        self.fpp.clears.clear()
         code, _ = self.call("config", {
-            "global": {"model": "Matrix", "fpp_host": self.fpp.host, "end": "off", "pause_marquee": True},
+            "global": {"model": "Matrix", "fpp_host": self.fpp.host, "end": "off", "pause_marquee": True,
+                       "pause_scroller": True},
             "feed": {"url": self.stub.base + "/api/reveal/lights", "token": TOKEN},
             "sequence": {"intro": {"seconds": 0.5}, "third": {"seconds": 0.5}, "second": {"seconds": 0.5},
                          "total": {"count_seconds": 0.5, "hold_seconds": 0.5}, "winner": {"seconds": 0.5}}})
@@ -176,6 +189,28 @@ class RevealTest(unittest.TestCase):
         self.assertGreater(self.fpp.frames["Matrix"], before + 20)
         self.assertEqual(self.fpp.state["Matrix"], 0)
         self.assertEqual(self.stub.marquee_log, [False, True])
+        self.assertEqual(self.stub.scroller_log, [False, True])
+        self.assertIn("Matrix", self.fpp.clears)   # any scrolling text effect stopped first
+
+    def test_takes_model_back_from_another_plugin(self):
+        self.call("fetch", {})
+        self.call("config", {"global": {"end": "hold"}})
+        self.call("play", {"mode": "step"})
+        self.assertTrue(self.wait(lambda: self.fpp.state["Matrix"] == 1))
+        # Another plugin turns the model off and starts a text effect on it
+        n = len(self.fpp.clears)
+        self.fpp.state["Matrix"] = 0
+        self.fpp.effect["Matrix"] = True
+        self.assertTrue(self.wait(lambda: self.fpp.state["Matrix"] == 1 and not self.fpp.effect["Matrix"], 4))
+        self.assertGreater(len(self.fpp.clears), n)
+
+    def test_scroller_not_touched_when_option_off(self):
+        self.call("fetch", {})
+        self.call("config", {"global": {"pause_scroller": False}})
+        self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
+        self.assertEqual(self.stub.scroller_log, [])
+        self.call("config", {"global": {"pause_scroller": True}})
 
     def test_marquee_left_off_if_it_was_off(self):
         self.call("fetch", {})

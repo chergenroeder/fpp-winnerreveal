@@ -82,6 +82,8 @@
         <select class="form-select form-select-sm" id="wr-model"></select>
         <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="wr-pause-marquee">
           <label class="form-check-label small" for="wr-pause-marquee">Pause Show Marquee while the reveal plays, then bring it back</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="wr-pause-scroller">
+          <label class="form-check-label small" for="wr-pause-scroller">Pause Matrix Scroller while the reveal plays, then bring it back</label></div>
         <div class="row g-2 mt-1">
           <div class="col-7"><label class="small" for="wr-end">At the end (Auto)</label>
             <select class="form-select form-select-sm" id="wr-end">
@@ -236,6 +238,7 @@
     cfg = c;
     const g = c.global, s = c.sequence, col = s.colors;
     $('#wr-pause-marquee').checked = g.pause_marquee !== false;
+    $('#wr-pause-scroller').checked = g.pause_scroller !== false;
     $('#wr-end').value = g.end || 'off';
     $('#wr-fps').value = g.fps;
     $('#wr-url').value = c.feed.url || '';
@@ -255,7 +258,7 @@
   function readConfig() {
     const num = (id) => Number(v(id));
     const out = {
-      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), end: v('#wr-end'), fps: num('#wr-fps') },
+      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), pause_scroller: chk('#wr-pause-scroller'), end: v('#wr-end'), fps: num('#wr-fps') },
       feed: { url: v('#wr-url').trim() },
       sequence: {
         font: v('#wr-font'), min_font_size: num('#wr-minfont'), guess_text: v('#wr-guess-text'),

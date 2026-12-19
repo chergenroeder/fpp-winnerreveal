@@ -48,6 +48,7 @@ API_HOST = os.environ.get("WR_API_HOST", "127.0.0.1")
 API_PORT = int(os.environ.get("WR_API_PORT", "32341"))
 API_PREFIX = "/api/plugin/winnerreveal"
 MARQUEE_API = os.environ.get("WR_MARQUEE_API", "http://127.0.0.1:32330/api/plugin/showmarquee")
+SCROLLER_API = os.environ.get("WR_SCROLLER_API", "http://127.0.0.1:32329/api/plugin/matrixscroller")
 
 MAX_ROWS = 20
 NAME_MAX = 60
@@ -384,17 +385,38 @@ class RevealDaemon:
                 "places": lu["places"], "total": lu["total"], "last_fetch": self.last_fetch,
                 "model": cfg["global"].get("model", ""), "uid": os.geteuid()}
 
-    # ── Show Marquee hand-off ──
-    def _marquee_output(self, on: bool) -> Optional[bool]:
-        """Set Show Marquee's output; returns what it was, or None if it isn't running."""
-        code, data = http_json(f"{MARQUEE_API}/config", timeout=1.5)
-        if code != 200 or not isinstance(data, dict):
-            return None
-        was = bool((data.get("global") or {}).get("enable_output", True))
-        if was != on:
-            c, resp = http_json(f"{MARQUEE_API}/output", "POST", {"enable_output": on}, timeout=2)
-            log.info("Show Marquee output %s (%s)", "on" if on else "off", c)
-        return was
+    # ── Show Marquee / Matrix Scroller hand-off ──
+    # Each: (config setting, name, status URL, output URL, body for on/off).
+    # Both keep enable_output under "global" in their config.
+    @staticmethod
+    def _others():
+        return (("pause_marquee", "Show Marquee", f"{MARQUEE_API}/config", f"{MARQUEE_API}/output",
+                 lambda on: {"enable_output": on}),
+                ("pause_scroller", "Matrix Scroller", f"{SCROLLER_API}/config", f"{SCROLLER_API}/output",
+                 lambda on: {"enable": on}))
+
+    def _pause_others(self, cfg: dict) -> List[str]:
+        """Turn off the other matrix plugins that are on; returns which were turned off."""
+        paused = []
+        for key, name, cfg_url, out_url, body in self._others():
+            if not cfg["global"].get(key, True):
+                continue
+            code, data = http_json(cfg_url, timeout=1.5)
+            if code != 200 or not isinstance(data, dict):
+                continue      # not installed or not running
+            if not bool((data.get("global") or {}).get("enable_output", True)):
+                continue      # already off: leave it off afterwards too
+            c, resp = http_json(out_url, "POST", body(False), timeout=2)
+            log.info("%s output off (%s)", name, c)
+            if c == 200:
+                paused.append(key)
+        return paused
+
+    def _resume_others(self, paused: List[str]):
+        for key, name, cfg_url, out_url, body in self._others():
+            if key in paused:
+                c, resp = http_json(out_url, "POST", body(True), timeout=2)
+                log.info("%s output back on (%s)", name, c)
 
     # ── preview ──
     def preview(self, width: int, height: int) -> dict:
@@ -422,17 +444,18 @@ class RevealDaemon:
         screens = []
         idx = 0
         started = 0.0
-        marquee_was: Optional[bool] = None
+        paused: Optional[List[str]] = None     # other plugins turned off for this reveal
+        next_check = 0.0
         cfg = self.get_config()
 
         def finish(reason: str):
-            nonlocal out, screens, marquee_was
+            nonlocal out, screens, paused
             if out is not None:
                 out.close(turn_off=True)
             out, screens = None, []
-            if marquee_was and cfg["global"].get("pause_marquee", True):
-                self._marquee_output(True)
-            marquee_was = None
+            if paused:
+                self._resume_others(paused)
+            paused = None
             self.state, self.screen_index, self.screen_keys = "idle", -1, []
             log.info("Reveal finished (%s)", reason)
 
@@ -448,21 +471,25 @@ class RevealDaemon:
                 cfg = self.get_config()
                 g = cfg["global"]
                 self.error = ""
-                if g.get("pause_marquee", True) and marquee_was is None:
-                    marquee_was = self._marquee_output(False)
-                    if marquee_was:
-                        time.sleep(0.3)   # let it blank and let go of the model
+                if paused is None:
+                    paused = self._pause_others(cfg)
+                    if paused:
+                        time.sleep(1.2)   # let them blank and let go of the model
                 try:
                     cand = OverlayOutput(str(g.get("fpp_host") or "localhost"), str(g.get("model") or ""))
                     cand.open()
+                    # Stop any effect still running on the model (Matrix Scroller's
+                    # scrolling text), or it would draw over the reveal
+                    http_json(f"http://{cand.host}/api/overlays/model/{cand.enc}/clear")
                     out = cand
+                    next_check = time.monotonic() + 1.0
                 except OutputError as e:
                     self.error = str(e)
                     self.state = "error"
                     log.error("Output: %s", e)
-                    if marquee_was:
-                        self._marquee_output(True)
-                    marquee_was = None
+                    if paused:
+                        self._resume_others(paused)
+                    paused = None
                     continue
                 screens, problems = build_screens(cfg, self.get_lineup())
                 font = FONTS.resolve(str(cfg["sequence"].get("font") or ""))[0]
@@ -501,6 +528,18 @@ class RevealDaemon:
             elif self.mode == "step" and t >= screen.run_seconds():
                 self.state = "waiting"
             try:
+                # Something else (another plugin on the same model) may turn the
+                # model off or start an effect on it: take it back
+                if time.monotonic() >= next_check:
+                    next_check = time.monotonic() + 1.0
+                    code, info = http_json(f"http://{out.host}/api/overlays/model/{out.enc}", timeout=1)
+                    if code == 200 and isinstance(info, dict):
+                        if info.get("effectRunning"):
+                            log.warning("An effect started on '%s' during the reveal; stopping it", out.model)
+                            http_json(f"http://{out.host}/api/overlays/model/{out.enc}/clear")
+                        if int(info.get("isActive", 1) or 0) == 0 and out.model_on:
+                            log.warning("'%s' was turned off during the reveal; turning it back on", out.model)
+                            out._on = False
                 out.wait_picked_up(0.2)
                 out.write_rgb(screen.frame(t).tobytes())
                 out.on()

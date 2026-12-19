@@ -4,7 +4,8 @@
         "model": "",
         "fps": 20,
         "end": "off",
-        "pause_marquee": true
+        "pause_marquee": true,
+        "pause_scroller": true
     },
     "feed": {
         "url": ""

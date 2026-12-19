@@ -24,6 +24,8 @@ class FakeFPP:
         self.bpp = bpp
         self.period = period
         self.state = {name: 0 for name in models}
+        self.effect = {name: False for name in models}   # a text effect running on the model
+        self.clears = []
         self.state_log = []                  # (name, state) in order
         self.frames = {name: 0 for name in models}
         self.last_frame = {}
@@ -55,11 +57,15 @@ class FakeFPP:
                     return self._json(200, [{"Name": n, "width": w, "height": h, "isActive": fake.state[n]}
                                             for n, (w, h) in fake.models.items()])
                 name, cmd = self._model()
+                if name is not None and cmd == "clear":
+                    fake.clears.append(name)
+                    fake.effect[name] = False
+                    return self._json(200, {"Status": "OK", "Message": ""})
                 if name is None or cmd:
                     return self._json(404, {"error": "Model Not found"})
                 w, h = fake.models[name]
                 self._json(200, {"Name": name, "width": w, "height": h,
-                                 "isActive": fake.state[name], "effectRunning": False})
+                                 "isActive": fake.state[name], "effectRunning": fake.effect[name]})
 
             def do_PUT(self):
                 name, cmd = self._model()

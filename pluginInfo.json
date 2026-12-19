@@ -53,7 +53,7 @@
 			}
 		],
 		"closedCode": false,
-		"other": "Anyone who can open this player's FPP pages can see the lineup, change it and play the reveal, the same as FPP itself. The Clear all names button, or uninstalling, deletes the lineup. If Show Marquee is installed and the pause option is on, it turns Show Marquee's output off while the reveal plays and back on after."
+		"other": "Anyone who can open this player's FPP pages can see the lineup, change it and play the reveal, the same as FPP itself. The Clear all names button, or uninstalling, deletes the lineup. If Show Marquee or Matrix Scroller is installed and its pause option is on, it turns that plugin's output off while the reveal plays and back on after, through their own APIs on this device (127.0.0.1:32330 and :32329). It stops any effect running on the chosen overlay model."
 	},
 
 	"dependencies": {

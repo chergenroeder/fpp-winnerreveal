@@ -10,7 +10,9 @@ Reveals a contest's winners on an LED matrix, one screen at a time:
 
 Text is sized to fill whatever matrix you choose. A name too long for its line slides across so it can be read in full.
 
-It works next to [Show Marquee](https://github.com/chergenroeder/fpp-showmarquee): while the reveal plays it can pause Show Marquee, and it turns it back on afterwards.
+It works next to [Show Marquee](https://github.com/chergenroeder/fpp-showmarquee) and [Matrix Scroller](https://github.com/chergenroeder/fpp-matrixscroller). While the reveal plays it turns off the output of whichever of them is on, stops any scrolling text effect on the matrix, and turns each one back on afterwards. A plugin that was already off stays off. Each pause has its own switch on the plugin page.
+
+**Sharing a matrix with Matrix Scroller:** while its output is off, Matrix Scroller turns its own overlay model off about once a second. The reveal turns the model back on within a second, but on the same model that can show as a brief flicker. To avoid that, give the reveal its own overlay model: in FPP, under Input/Output Setup → Pixel Overlay Models, add a model covering the same channels as the matrix (same start channel, width, height and layout) and choose that model here.
 
 ## Install
 
@@ -54,7 +56,7 @@ Press **Save settings**. Previews of every screen, at your matrix's size, appear
 | `Winner Reveal - Fetch Results` | Loads the lineup from the results feed. |
 | `Winner Reveal - Start` | Starts the background program if it isn't running. |
 
-**In a playlist**, a single **Winner Reveal - Play** command entry is enough. The reveal draws on its overlay model, so a sequence can keep playing underneath. Show Marquee is paused and resumed automatically. The command returns at once, so if the next entry has to wait for the reveal to finish, add a Pause for the length shown on the plugin page ("Auto mode runs about N seconds").
+**In a playlist**, a single **Winner Reveal - Play** command entry is enough. The reveal draws on its overlay model, so a sequence can keep playing underneath. Show Marquee and Matrix Scroller are paused and resumed automatically. The command returns at once, so if the next entry has to wait for the reveal to finish, add a Pause for the length shown on the plugin page ("Auto mode runs about N seconds").
 
 ## Results feed format
 
