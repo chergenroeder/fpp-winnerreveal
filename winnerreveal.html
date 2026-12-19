@@ -10,6 +10,14 @@
   #wr-root .wr-prev figcaption { font-size: .8em; color: var(--bs-secondary-color); }
   #wr-root td input.form-control { min-width: 6rem; }
   #wr-root .wr-color { width: 3.2rem; padding: .15rem; }
+  /* Lay checkboxes out ourselves: FPP's theme draws them larger than Bootstrap's
+     float-and-negative-margin layout allows for, so they overlapped their labels */
+  #wr-root .form-check { display: flex !important; align-items: center; gap: .5rem; padding-left: 0 !important; min-height: 0; margin-bottom: .35rem; }
+  #wr-root .form-check .form-check-input, #wr-root td .form-check-input {
+    float: none !important; position: static !important; margin: 0 !important; flex: 0 0 auto;
+    width: 1.15rem !important; height: 1.15rem !important; min-width: 0; }
+  #wr-root .form-check.form-switch .form-check-input { width: 2.1rem !important; }
+  #wr-root .form-check-label { margin: 0 !important; padding: 0 !important; line-height: 1.3; }
   #wr-root.wr-test .card { border-color: var(--bs-warning); }
   #wr-root .wr-absent input[type=text], #wr-root .wr-absent input[type=number] { text-decoration: line-through; opacity: .6; }
 </style>
