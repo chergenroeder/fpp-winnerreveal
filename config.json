@@ -1,6 +1,7 @@
 {
     "global": {
         "fpp_host": "localhost",
+        "show_host": "",
         "model": "",
         "fps": 20,
         "end": "off",

@@ -268,6 +268,37 @@ class RevealTest(unittest.TestCase):
         self.assertTrue(self.stub.marquee_output and self.stub.scroller_output)
         self.call("config", {"global": {"end": "off"}})
 
+    def test_playlists_on_main_show_player(self):
+        """This player is a remote: playlists live on the main player."""
+        show = FakeFPP(os.environ["WR_SHM_DIR"] + "-show", {}).start()
+        os.makedirs(os.environ["WR_SHM_DIR"] + "-show", exist_ok=True)
+        show.playlists = {"Main Show", "Winner Reveal", "Pre-Show"}
+        self.fpp.playlists = set()                        # a remote has none
+        try:
+            self.assertEqual(self.call("config", {"global": {"show_host": "bad host!"}})[0], 400)
+            self.call("config", {"global": {"show_host": show.host, "end": "playlist", "end_playlist": "Main Show"}})
+            self.assertEqual(self.call("playlists")[1], ["Main Show", "Pre-Show", "Winner Reveal"])
+            self.call("fetch", {})
+            # Started the way the main player's URL command does it: POST with ?mode= and no body
+            req = urllib.request.Request(self.api + "/play?mode=auto", data=b"", method="POST")
+            with urllib.request.urlopen(req, timeout=5) as r:
+                self.assertEqual(r.status, 200)
+            self.assertTrue(self.wait(lambda: self.d.state != "idle"))
+            self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
+            self.assertEqual(show.started, ["Main Show"])
+            self.assertEqual(self.fpp.started, [])
+            # Hold: ends when the main player starts the show
+            self.call("config", {"global": {"end": "hold"}})
+            show.playing = ""
+            self.call("play", {"mode": "auto"})
+            self.assertTrue(self.wait(lambda: self.d.state == "waiting", 10))
+            show.playing = "Main Show"
+            self.assertTrue(self.wait(lambda: self.d.state == "idle", 4))
+        finally:
+            self.call("config", {"global": {"show_host": "", "end": "off"}})
+            self.fpp.playlists = {"Main Show", "Winner Reveal"}
+            show.stop()
+
     def test_stop_does_not_start_playlist(self):
         self.call("fetch", {})
         self.call("config", {"global": {"end": "playlist", "end_playlist": "Main Show"}})

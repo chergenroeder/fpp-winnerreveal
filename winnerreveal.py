@@ -10,6 +10,7 @@ FPP's web server proxies to (api.php) and the FPP command scripts call.
 """
 
 import copy
+import re
 import json
 import logging
 import logging.handlers
@@ -185,9 +186,18 @@ def clean_lineup(body: dict) -> dict:
             "source": str(body.get("source") or "manual")[:20], "fetched_at": body.get("fetched_at")}
 
 
+def show_host(g: dict) -> str:
+    """The player that runs the playlists: the main show player when this one is
+    a remote, else the same player that draws."""
+    return str(g.get("show_host") or "").strip() or str(g.get("fpp_host") or "localhost")
+
+
 def validate_config(cfg: dict) -> List[str]:
     errs = []
     g = cfg.get("global") or {}
+    sh = str(g.get("show_host") or "").strip()
+    if sh and not re.fullmatch(r"[A-Za-z0-9.\-]+(:\d{1,5})?", sh):
+        errs.append("main show player: type a host name or IP address only, e.g. FPP-Show.local or 192.168.1.20")
     if g.get("model") and model_name_problem(str(g["model"])):
         errs.append("matrix: " + model_name_problem(str(g["model"])))
     try:
@@ -553,8 +563,7 @@ class RevealDaemon:
         (log.info if code == 200 else log.error)("Start playlist '%s': %s", name, code if code == 200 else resp)
 
     def get_playlists(self) -> List[str]:
-        host = str(self.get_config()["global"].get("fpp_host") or "localhost")
-        code, data = http_json(f"http://{host}/api/playlists", timeout=2)
+        code, data = http_json(f"http://{show_host(self.get_config()['global'])}/api/playlists", timeout=3)
         return sorted([str(x) for x in data if isinstance(x, str)], key=str.lower) if isinstance(data, list) else []
 
     # ── preview ──
@@ -603,7 +612,7 @@ class RevealDaemon:
             log.info("Reveal finished (%s)", reason)
             g = cfg["global"]
             if natural and g.get("end") == "playlist" and str(g.get("end_playlist") or "").strip():
-                self._start_playlist(str(g.get("fpp_host") or "localhost"), str(g["end_playlist"]).strip())
+                self._start_playlist(show_host(g), str(g["end_playlist"]).strip())
             self.state, self.screen_index, self.screen_keys = "idle", -1, []
 
         while not self._stop.is_set():
@@ -642,7 +651,7 @@ class RevealDaemon:
                 font = FONTS.resolve(str(cfg["sequence"].get("font") or ""))[0]
                 for s in screens:
                     s.prepare(out.width, out.height, font, int(cfg["sequence"].get("min_font_size", 7)))
-                started_during = self._fpp_playlist(str(g.get("fpp_host") or "localhost")) or ""
+                started_during = self._fpp_playlist(show_host(g)) or ""
                 next_fpp_check = time.monotonic() + 2.0
                 self.mode = req["mode"]
                 self.screen_keys = [s.key for s in screens]
@@ -682,7 +691,7 @@ class RevealDaemon:
             if self.state == "waiting" and cfg["global"].get("stop_on_playlist", True) \
                     and time.monotonic() >= next_fpp_check:
                 next_fpp_check = time.monotonic() + 1.0
-                now_pl = self._fpp_playlist(str(cfg["global"].get("fpp_host") or "localhost"))
+                now_pl = self._fpp_playlist(show_host(cfg["global"]))
                 if now_pl and now_pl != started_during:
                     finish(f"playlist '{now_pl}' started")
                     continue
@@ -787,7 +796,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(404, {"error": "Not found"})
 
     def do_POST(self):
-        route, _ = self._route()
+        route, q = self._route()
         d = _daemon
         body = self._body()
         if not isinstance(body, dict):
@@ -810,7 +819,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         elif route == "testmode":
             self._result(d.set_test_mode(body.get("test_mode")))
         elif route == "play":
-            self._result(d.play(body.get("mode", "auto")))
+            # The mode may come in the body or the address (?mode=step), so a
+            # plain URL command on another player can start it
+            self._result(d.play(body.get("mode") or q.get("mode") or "auto"))
         elif route == "next":
             self._result(d.next())
         elif route == "stop":

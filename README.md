@@ -77,6 +77,18 @@ Make a playlist named "Winner Reveal" whose only entry is the FPP Command **Winn
 - **The show starts by itself:** set **At the end** to *Go blank, then start a playlist* and choose your main show. When the winner's time is up, the matrix clears, Show Marquee and Matrix Scroller come back, and the main show starts.
 - **The winners start the show:** set **At the end** to *Keep the winner up until Stop* and leave **End the reveal when another playlist starts** ticked. The winner stays on the matrix until the main show is started (by hand, a button or a command), then the reveal clears itself.
 
+### When the matrix is on a remote player
+
+FPP can't run playlists on a remote, so the reveal playlist lives on the main show player and starts the plugin over the network.
+
+1. **On the remote (the player with the plugin):** in **Main show player**, type the main player's name or IP address (e.g. `FPP-Show.local`) and press **Save settings**. Its playlists then appear under *Playlist to start*, and the "start a playlist" ending and "end when another playlist starts" both act on the main player.
+2. **On the main player:** create a playlist (e.g. "Winner Reveal") with one entry, of type **FPP Command**, command **URL**:
+   - URL: `http://FPP-Matrix.local/api/plugin/fpp-winnerreveal/play` (use the remote's IP address if `.local` names don't resolve)
+   - Method: `POST`
+   - Post Data: `{"mode":"auto"}`, or `{"mode":"step"}`
+
+   Next and Stop work the same way, with `.../next` and `.../stop` and no post data.
+
 ## Results feed format
 
 `GET <address>` with the header `Authorization: Bearer <token>` returns:

@@ -117,6 +117,11 @@
             <select class="form-select form-select-sm" id="wr-endpl"></select>
             <div class="small text-muted">Starts after the winner's time in Auto, or after Next on the winner screen in Step. Stop doesn't start it.</div></div>
         </div>
+        <label class="small mt-2" for="wr-showhost">Main show player (where your playlists run)</label>
+        <div class="input-group input-group-sm">
+          <input class="form-control" id="wr-showhost" placeholder="this player" spellcheck="false">
+          <button type="button" class="btn btn-outline-secondary" id="wr-pl-refresh" title="Reload its playlists">↻</button></div>
+        <div class="small text-muted">If this player is a remote, type the main player's name or IP address (e.g. FPP-Show.local), then press Save settings. Playlists are started and watched there.</div>
         <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="wr-stop-on-pl">
           <label class="form-check-label small" for="wr-stop-on-pl">While the winner is held up (or Step is waiting), end the reveal as soon as any other playlist starts, e.g. your main show</label></div>
 
@@ -272,6 +277,7 @@
     $('#wr-test-random').checked = g.test_randomize !== false;
     $('#wr-end').value = g.end || 'off';
     $('#wr-stop-on-pl').checked = g.stop_on_playlist !== false;
+    $('#wr-showhost').value = g.show_host || '';
     fillPlaylists(g.end_playlist || '');
     $('#wr-endpl-row').classList.toggle('wr-hidden', $('#wr-end').value !== 'playlist');
     $('#wr-fps').value = g.fps;
@@ -292,7 +298,7 @@
   function readConfig() {
     const num = (id) => Number(v(id));
     const out = {
-      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), pause_scroller: chk('#wr-pause-scroller'), end: v('#wr-end'), end_playlist: v('#wr-endpl'), stop_on_playlist: chk('#wr-stop-on-pl'), fps: num('#wr-fps') },
+      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), pause_scroller: chk('#wr-pause-scroller'), end: v('#wr-end'), end_playlist: v('#wr-endpl'), show_host: v('#wr-showhost').trim(), stop_on_playlist: chk('#wr-stop-on-pl'), fps: num('#wr-fps') },
       feed: { url: v('#wr-url').trim() },
       sequence: {
         font: v('#wr-font'), min_font_size: num('#wr-minfont'), guess_text: v('#wr-guess-text'),
@@ -430,7 +436,16 @@
     const r = await post('fetch');
     showLineup(r.lineup); msg(r.message); loadPreview();
   });
-  on('#wr-save', async () => { await post('config', readConfig()); showConfig(await api('config')); msg('Settings saved.'); loadPreview(); });
+  on('#wr-save', async () => {
+    await post('config', readConfig());
+    playlists = await api('playlists').catch(() => playlists);
+    showConfig(await api('config')); msg('Settings saved.'); loadPreview();
+  });
+  on('#wr-pl-refresh', async () => {
+    playlists = await api('playlists');
+    fillPlaylists(v('#wr-endpl'));
+    msg(playlists.length ? `Found ${playlists.length} playlists.` : 'No playlists found there: check the main show player name and press Save settings.', playlists.length ? 'success' : 'warning');
+  });
   on('#wr-next', async () => post('next'));
   on('#wr-stop', async () => post('stop'));
   document.querySelectorAll('#wr-root [data-play]').forEach(b => b.addEventListener('click', async () => {
