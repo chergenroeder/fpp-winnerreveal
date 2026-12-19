@@ -686,9 +686,9 @@ class RevealDaemon:
                     self.state = "waiting"
             elif self.mode == "step" and t >= screen.run_seconds():
                 self.state = "waiting"
-            # Waiting (the winner held up, or Step waiting for Next): when another
+            # On the winner screen, or waiting (Step waiting for Next): when another
             # playlist starts, e.g. the main show, the reveal gets out of its way
-            if self.state == "waiting" and cfg["global"].get("stop_on_playlist", True) \
+            if (self.state == "waiting" or idx == len(screens) - 1) and cfg["global"].get("stop_on_playlist", True) \
                     and time.monotonic() >= next_fpp_check:
                 next_fpp_check = time.monotonic() + 1.0
                 now_pl = self._fpp_playlist(show_host(cfg["global"]))

@@ -32,7 +32,7 @@ On the right of the plugin page:
 - **Results feed**: the address of your contest site's results feed and its token. The token is saved on the player (in `plugindata/`, readable only by root) and is never shown again.
 - **Screens**: the words, colours and seconds for each screen. The light count screen counts up for its own number of seconds and then holds.
 - **At the end**: go blank after the winner's time; go blank **and start a playlist** (your main show, for example); or keep the winner up until **Stop**.
-- **End the reveal when another playlist starts** (on by default): while the winner is held up, or Step is waiting, starting any other playlist (your main show) clears the reveal and hands the matrix back.
+- **End the reveal when another playlist starts** (on by default): on the winner screen, or while Step is waiting, starting any other playlist (your main show) clears the reveal and hands the matrix back.
 
 Press **Save settings**. Previews of every screen, at your matrix's size, appear under the Play buttons.
 

@@ -299,6 +299,19 @@ class RevealTest(unittest.TestCase):
             self.fpp.playlists = {"Main Show", "Winner Reveal"}
             show.stop()
 
+    def test_winner_screen_ends_early_when_show_starts(self):
+        self.call("fetch", {})
+        self.call("config", {"sequence": {"winner": {"seconds": 30}}})
+        try:
+            self.call("play", {"mode": "auto"})
+            self.assertTrue(self.wait(lambda: self.call("status")[1]["screen"] == "winner", 10))
+            self.fpp.playing = "Main Show"                # the family presses the button
+            self.assertTrue(self.wait(lambda: self.d.state == "idle", 4))
+            self.assertEqual(self.fpp.state["Matrix"], 0)
+            self.assertTrue(self.stub.scroller_output)
+        finally:
+            self.call("config", {"sequence": {"winner": {"seconds": 0.5}}})
+
     def test_stop_does_not_start_playlist(self):
         self.call("fetch", {})
         self.call("config", {"global": {"end": "playlist", "end_playlist": "Main Show"}})
