@@ -4,6 +4,7 @@
         "model": "",
         "fps": 20,
         "end": "off",
+        "test_mode": false,
         "pause_marquee": true,
         "pause_scroller": true
     },

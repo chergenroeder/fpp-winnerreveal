@@ -10,6 +10,7 @@
   #wr-root .wr-prev figcaption { font-size: .8em; color: var(--bs-secondary-color); }
   #wr-root td input.form-control { min-width: 6rem; }
   #wr-root .wr-color { width: 3.2rem; padding: .15rem; }
+  #wr-root.wr-test .card { border-color: var(--bs-warning); }
   #wr-root .wr-absent input[type=text], #wr-root .wr-absent input[type=number] { text-decoration: line-through; opacity: .6; }
 </style>
 
@@ -28,11 +29,26 @@
   <div class="alert alert-danger py-2 small wr-hidden" id="wr-error"></div>
   <div class="alert py-2 small wr-hidden" id="wr-msg"></div>
 
+  <div class="card mb-3"><div class="card-body py-2">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" role="switch" id="wr-testmode">
+        <label class="form-check-label fw-semibold" for="wr-testmode">Test mode</label>
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm" id="wr-check">Check connection</button>
+      <span class="small" id="wr-feed-status"></span>
+    </div>
+    <div class="alert alert-warning py-2 small mt-2 mb-0 wr-hidden" id="wr-test-banner"><strong>Test mode is on.</strong>
+      The list below holds your <em>test</em> names, and Play, the FPP commands and your playlist play them. The real lineup is kept as it was.
+      Fetch results only checks the connection, and the connection is checked every 30 seconds.
+      Turn test mode off before the real reveal.</div>
+  </div></div>
+
   <div class="row g-3">
     <!-- Show time -->
     <div class="col-lg-7">
       <div class="card"><div class="card-body">
-        <div class="wr-lbl">1 · Results</div>
+        <div class="wr-lbl">1 · <span id="wr-lineup-kind">Results</span></div>
         <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
           <button type="button" class="btn btn-primary btn-sm" id="wr-fetch">Fetch results</button>
           <span class="small text-muted" id="wr-fetch-info"></span>
@@ -226,6 +242,8 @@
 
   function showLineup(lu) {
     lineup = lu;
+    $('#wr-lineup-kind').textContent = lu.test ? 'Test names (test mode)' : 'Results';
+    $('#wr-clear').textContent = lu.test ? 'Reset test names' : 'Clear all names';
     $('#wr-total').value = lu.total ?? '';
     drawRows(lu.rows);
     $('#wr-fetch-info').textContent = lu.fetched_at ? `${lu.source === 'site' ? 'Fetched' : 'Saved'} ${lu.fetched_at.replace('T', ' ')}` : '';
@@ -311,9 +329,26 @@
     const err = $('#wr-error');
     err.classList.toggle('wr-hidden', !st.error);
     err.textContent = st.error || '';
+    setTestUi(st.test_mode);
+    showFeed(st.feed_check);
     $('#wr-runtime').textContent = st.ready_problems.length ? st.ready_problems.join(' ')
       : `Ready: ${st.screens.join(' → ')}. Auto mode runs about ${Math.round(st.auto_seconds)} seconds.`;
   }
+  let testShown = null;
+  function setTestUi(on) {
+    $('#wr-testmode').checked = !!on;
+    $('#wr-test-banner').classList.toggle('wr-hidden', !on);
+    document.getElementById('wr-root').classList.toggle('wr-test', !!on);
+    if (testShown !== null && testShown !== !!on) api('lineup').then(showLineup).then(loadPreview).catch(() => {});
+    testShown = !!on;
+  }
+  function showFeed(c) {
+    const el = $('#wr-feed-status');
+    if (!c || c.ok === null || c.ok === undefined) { el.className = 'small text-muted'; el.textContent = 'Connection not checked yet.'; return; }
+    el.className = 'small ' + (c.ok ? 'text-success' : 'text-danger');
+    el.textContent = (c.ok ? '✓ ' : '✗ ') + c.message + (c.at ? ` (${c.at.slice(11)})` : '');
+  }
+
   async function loadPreview() {
     const m = models.find(x => x.name === (cfg && cfg.global.model));
     const w = m ? m.width : 192, h = m ? m.height : 96;
@@ -349,8 +384,17 @@
   on('#wr-add', async () => { const rows = readRows(); rows.push({ name: '', guess: null, present: true }); drawRows(rows); });
   on('#wr-save-lineup', async () => { showLineup(await post('lineup', { ...readLineup(), source: 'manual', fetched_at: new Date().toISOString().slice(0, 19) })); msg('Lineup saved.'); loadPreview(); });
   on('#wr-clear', async () => {
-    if (!window.confirm('Remove every family name and guess from this player?')) return;
-    showLineup(await post('lineup/clear')); msg('Names cleared.'); loadPreview();
+    if (!lineup.test && !window.confirm('Remove every family name and guess from this player?')) return;
+    showLineup(await post('lineup/clear')); msg(lineup.test ? 'Test names reset to the samples.' : 'Names cleared.'); loadPreview();
+  });
+  on('#wr-check', async () => { const c = await post('feed/check'); showFeed(c); msg(c.message, c.ok ? 'success' : 'danger'); });
+  $('#wr-testmode').addEventListener('change', async (ev) => {
+    const want = ev.target.checked;
+    try {
+      await post('testmode', { test_mode: want });
+      msg(want ? 'Test mode on: Play and your playlist now use the test names.' : 'Test mode off: the real lineup is back.', want ? 'warning' : 'success');
+    } catch (e) { msg(e.message, 'danger'); }
+    loadStatus();
   });
   on('#wr-fetch', async () => {
     const r = await post('fetch');

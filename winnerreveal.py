@@ -42,6 +42,13 @@ DEFAULT_CFG = os.path.join(PLUGIN_DIR, "config.json")
 # bundles and settings backups copy config/.
 DATA_DIR = os.path.join(MEDIA_DIR, "plugindata", PLUGIN_NAME)
 LINEUP_PATH = os.path.join(DATA_DIR, "lineup.json")
+TEST_LINEUP_PATH = os.path.join(DATA_DIR, "test_lineup.json")   # test mode's own names
+FEED_POLL_S = 30            # how often test mode checks the results feed
+SAMPLE_TEST_LINEUP = {"total": 10000, "source": "test", "rows": [
+    {"name": "The Test Family", "guess": 10050, "present": True},
+    {"name": "The Sample Family", "guess": 9900, "present": True},
+    {"name": "The Practice Family", "guess": 10500, "present": True},
+]}
 TOKEN_PATH = os.path.join(DATA_DIR, "feed_token")
 LOG_PATH = os.path.join(LOG_DIR, f"plugin-{PLUGIN_NAME}.log")
 API_HOST = os.environ.get("WR_API_HOST", "127.0.0.1")
@@ -206,7 +213,10 @@ class RevealDaemon:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self.cfg = load_config()
-        self.lineup = self._load_lineup()
+        self.lineup = self._load_lineup(LINEUP_PATH)
+        self.test_lineup = self._load_lineup(TEST_LINEUP_PATH, SAMPLE_TEST_LINEUP)
+        self.feed_check = {"at": None, "ok": None, "message": "Not checked yet."}
+        self._last_poll = 0.0
         # Playback, owned by the loop thread; requests arrive through _request
         self._request: Optional[dict] = None
         self.state = "idle"          # idle | playing | waiting | error
@@ -259,53 +269,100 @@ class RevealDaemon:
         except OSError:
             return ""
 
-    # ── lineup ──
+    # ── test mode ──
+    def test_mode(self) -> bool:
+        with self._lock:
+            return bool(self.cfg["global"].get("test_mode", False))
+
+    def set_test_mode(self, value) -> dict:
+        cur = self.test_mode()
+        new = (not cur) if value == "toggle" else value
+        if not isinstance(new, bool):
+            return {"error": "test_mode must be true, false or \"toggle\""}
+        if new != cur:
+            if self.state != "idle":
+                self.stop_reveal()
+            errs = self.update_config({"global": {"test_mode": new}})
+            if errs:
+                return {"error": "; ".join(errs)}
+            log.info("Test mode %s", "on" if new else "off")
+            if new:
+                self._last_poll = 0.0     # check the feed straight away
+                self._wake.set()
+        return {"test_mode": new}
+
+    # ── lineup (the real one, or test mode's own) ──
     @staticmethod
-    def _load_lineup() -> dict:
+    def _load_lineup(path: str, default: Optional[dict] = None) -> dict:
         try:
-            with open(LINEUP_PATH) as f:
+            with open(path) as f:
                 return clean_lineup(json.load(f))
         except FileNotFoundError:
-            return clean_lineup({})
+            return clean_lineup(default or {})
         except Exception as e:
-            log.error("Could not read %s: %s", LINEUP_PATH, e)
-            return clean_lineup({})
+            log.error("Could not read %s: %s", path, e)
+            return clean_lineup(default or {})
 
-    def get_lineup(self) -> dict:
+    def _active(self, test: Optional[bool] = None):
+        test = self.test_mode() if test is None else test
+        return ("test_lineup", TEST_LINEUP_PATH, SAMPLE_TEST_LINEUP) if test else ("lineup", LINEUP_PATH, None)
+
+    def get_lineup(self, test: Optional[bool] = None) -> dict:
+        attr, _, _ = self._active(test)
         with self._lock:
-            lu = copy.deepcopy(self.lineup)
+            lu = copy.deepcopy(getattr(self, attr))
         lu["places"] = lineup_places(lu)
+        lu["test"] = attr == "test_lineup"
         return lu
 
-    def set_lineup(self, body: dict) -> dict:
+    def set_lineup(self, body: dict, test: Optional[bool] = None) -> dict:
+        attr, path, _ = self._active(test)
         lu = clean_lineup(body)
-        _atomic_write(LINEUP_PATH, json.dumps(lu, indent=2), 0o600)
+        if attr == "test_lineup":
+            lu["source"] = "test"
+        _atomic_write(path, json.dumps(lu, indent=2), 0o600)
         with self._lock:
-            self.lineup = lu
-        return self.get_lineup()
+            setattr(self, attr, lu)
+        return self.get_lineup(attr == "test_lineup")
 
     def clear_lineup(self) -> dict:
+        attr, path, default = self._active()
         try:
-            os.remove(LINEUP_PATH)
+            os.remove(path)
         except FileNotFoundError:
             pass
         with self._lock:
-            self.lineup = clean_lineup({})
-        log.info("Lineup cleared")
+            setattr(self, attr, clean_lineup(default or {}))
+        log.info("%s cleared", "Test lineup" if default else "Lineup")
         return self.get_lineup()
 
-    def fetch(self) -> dict:
-        """Replace the lineup with the results feed's standings, keeping any
-        family already marked absent as absent."""
+    # ── results feed ──
+    def check_feed(self) -> dict:
+        """Ask the results feed how it's doing, without changing any lineup."""
         url = str((self.get_config().get("feed") or {}).get("url") or "").strip()
-        token = self._token()
-        result = self._fetch(url, token)
-        self.last_fetch = {"at": datetime.now().isoformat(timespec="seconds"),
-                           "ok": "error" not in result, "message": result.get("error") or result.get("message", "")}
-        (log.error if "error" in result else log.info)("Fetch: %s", self.last_fetch["message"])
+        data = self._get_feed(url, self._token())
+        if "error" in data:
+            result = {"ok": False, "message": data["error"]}
+        else:
+            entries = data.get("eligible_entries")
+            parts = ["Connected, token accepted."]
+            parts.append("Voting is closed." if data.get("closed") else "Voting is still open.")
+            if isinstance(entries, int):
+                parts.append(f"{entries} eligible {'entry' if entries == 1 else 'entries'} so far.")
+            parts.append(f"Light count set: {int(data['answer']):,}." if _int_or_none(data.get("answer")) is not None
+                         else "Light count not set yet.")
+            n = len(data.get("standings") or [])
+            parts.append(f"{n} families ready to fetch." if n else "No standings yet (they appear once voting closes and the light count is set).")
+            result = {"ok": True, "message": " ".join(parts), "closed": bool(data.get("closed")),
+                      "eligible_entries": entries, "answer_set": data.get("answer") is not None, "standings": n}
+        result["at"] = datetime.now().isoformat(timespec="seconds")
+        if result["ok"] != self.feed_check.get("ok") or result["message"] != self.feed_check.get("message"):
+            (log.info if result["ok"] else log.warning)("Feed check: %s", result["message"])
+        self.feed_check = result
         return result
 
-    def _fetch(self, url: str, token: str) -> dict:
+    def _get_feed(self, url: str, token: str) -> dict:
+        """The feed's JSON, or {"error": why}."""
         if not url:
             return {"error": "Set the results feed address first."}
         if not token:
@@ -320,6 +377,39 @@ class RevealDaemon:
             return {"error": "The results feed is refusing for a few minutes after too many wrong tokens."}
         if code != 200 or not isinstance(data, dict):
             return {"error": f"The results feed answered {code}."}
+        return data
+
+    def _poll_feed(self):
+        """Background: in test mode, check the feed every FEED_POLL_S seconds."""
+        while not self._stop.wait(1.0):
+            if self.test_mode() and time.monotonic() - self._last_poll >= FEED_POLL_S:
+                self._last_poll = time.monotonic()
+                try:
+                    self.check_feed()
+                except Exception as e:  # noqa: BLE001
+                    log.error("Feed check failed: %s", e)
+
+    def fetch(self) -> dict:
+        """Replace the real lineup with the results feed's standings, keeping any
+        family already marked absent as absent. In test mode, only checks the
+        connection: the test names stay."""
+        if self.test_mode():
+            c = self.check_feed()
+            if not c["ok"]:
+                return {"error": c["message"]}
+            return {"message": "Test mode: " + c["message"] + " Your test names were kept.",
+                    "lineup": self.get_lineup()}
+        url = str((self.get_config().get("feed") or {}).get("url") or "").strip()
+        result = self._fetch(url, self._token())
+        self.last_fetch = {"at": datetime.now().isoformat(timespec="seconds"),
+                           "ok": "error" not in result, "message": result.get("error") or result.get("message", "")}
+        (log.error if "error" in result else log.info)("Fetch: %s", self.last_fetch["message"])
+        return result
+
+    def _fetch(self, url: str, token: str) -> dict:
+        data = self._get_feed(url, token)
+        if "error" in data:
+            return data
         standings = data.get("standings") if isinstance(data.get("standings"), list) else []
         if not standings:
             why = ("voting hasn't closed yet" if not data.get("closed") else
@@ -336,7 +426,7 @@ class RevealDaemon:
             rows.append({"name": name, "guess": _int_or_none(s.get("guess")),
                          "present": name.lower() not in absent})
         lu = self.set_lineup({"rows": rows, "total": _int_or_none(data.get("answer")), "source": "site",
-                              "fetched_at": datetime.now().isoformat(timespec="seconds")})
+                              "fetched_at": datetime.now().isoformat(timespec="seconds")}, test=False)
         unnamed = sum(1 for r in rows if not r["name"])
         msg = f"Fetched {len(rows)} families and the light count ({lu['total']:,})."
         if unnamed:
@@ -383,6 +473,7 @@ class RevealDaemon:
                 "screens": [s.key for s in screens], "ready_problems": problems,
                 "auto_seconds": round(sum(s.seconds for s in screens), 1),
                 "places": lu["places"], "total": lu["total"], "last_fetch": self.last_fetch,
+                "test_mode": self.test_mode(), "feed_check": self.feed_check,
                 "model": cfg["global"].get("model", ""), "uid": os.geteuid()}
 
     # ── Show Marquee / Matrix Scroller hand-off ──
@@ -499,7 +590,8 @@ class RevealDaemon:
                 self.screen_keys = [s.key for s in screens]
                 idx, started = 0, time.monotonic()
                 self.screen_index, self.state = 0, "playing"
-                log.info("Reveal started (%s mode, %dx%d, screens: %s)", self.mode, out.width, out.height,
+                log.info("Reveal started (%s%s mode, %dx%d, screens: %s)",
+                         "TEST lineup, " if self.test_mode() else "", self.mode, out.width, out.height,
                          ", ".join(self.screen_keys))
             elif req and req["do"] == "next" and screens:
                 if idx + 1 >= len(screens):
@@ -638,6 +730,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(200, d.clear_lineup())
         elif route == "fetch":
             self._result(d.fetch())
+        elif route == "feed/check":
+            self._send(200, d.check_feed())
+        elif route == "testmode":
+            self._result(d.set_test_mode(body.get("test_mode")))
         elif route == "play":
             self._result(d.play(body.get("mode", "auto")))
         elif route == "next":
@@ -664,6 +760,7 @@ def main():
     _daemon = RevealDaemon()
     server = _Server((API_HOST, API_PORT), ApiHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=_daemon._poll_feed, daemon=True, name="feed-poll").start()
     log.info("REST API listening on %s:%d", API_HOST, API_PORT)
 
     def on_signal(sig, frame):

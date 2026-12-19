@@ -35,6 +35,16 @@ On the right of the plugin page:
 
 Press **Save settings**. Previews of every screen, at your matrix's size, appear under the Play buttons.
 
+## Test mode
+
+Use test mode to check everything before the night without touching the real results:
+
+1. Turn on **Test mode** at the top of the plugin page, or run the FPP command **Winner Reveal - Test Mode** (On).
+2. The plugin checks the results feed right away and again every 30 seconds. The line beside **Check connection** says whether the feed is reachable and the token is accepted, whether voting is closed, how many eligible entries there are, and whether the light count is set. **Check connection** also works outside test mode.
+3. The list shows **test names**. It starts with three sample families, and you can type your own along with a test light count, then **Save lineup**. **Reset test names** puts the samples back.
+4. **Play**, the FPP commands and your playlist all play the test names, so you can check the matrix, the timings, the Show Marquee and Matrix Scroller hand-off, and the playlist itself.
+5. Turn test mode off. The real lineup is exactly as you left it. In test mode, **Fetch results** only checks the connection and never changes the real lineup.
+
 ## On the night
 
 1. When voting closes and the real number is set on the site, press **Fetch results**. It loads up to 10 families in order, closest first, and the real number. The FPP command **Winner Reveal - Fetch Results** does the same.
@@ -53,7 +63,8 @@ Press **Save settings**. Previews of every screen, at your matrix's size, appear
 | `Winner Reveal - Play` (Auto / Step) | Starts the reveal. Pauses Show Marquee while it plays, if that option is on. |
 | `Winner Reveal - Next` | Moves to the next screen. After the last screen, it ends the reveal. |
 | `Winner Reveal - Stop` | Blanks the matrix, turns the model off and brings Show Marquee back. |
-| `Winner Reveal - Fetch Results` | Loads the lineup from the results feed. |
+| `Winner Reveal - Fetch Results` | Loads the lineup from the results feed. In test mode it only checks the connection. |
+| `Winner Reveal - Test Mode` (On / Off / Toggle) | Plays your test names instead of the real lineup, and checks the feed every 30 seconds. |
 | `Winner Reveal - Start` | Starts the background program if it isn't running. |
 
 **In a playlist**, a single **Winner Reveal - Play** command entry is enough. The reveal draws on its overlay model, so a sequence can keep playing underneath. Show Marquee and Matrix Scroller are paused and resumed automatically. The command returns at once, so if the next entry has to wait for the reveal to finish, add a Pause for the length shown on the plugin page ("Auto mode runs about N seconds").

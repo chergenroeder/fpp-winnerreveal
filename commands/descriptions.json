@@ -9,7 +9,10 @@
                 "description": "Mode",
                 "type": "string",
                 "optional": false,
-                "contents": ["Auto", "Step"],
+                "contents": [
+                    "Auto",
+                    "Step"
+                ],
                 "default": "Auto",
                 "help": "Auto moves on by itself; Step waits for Winner Reveal - Next before each screen."
             }
@@ -32,6 +35,26 @@
         "description": "Load the families and the light count from the results feed set on the plugin page. Families already marked as not present stay unticked.",
         "script": "fetch.sh",
         "args": []
+    },
+    {
+        "name": "Winner Reveal - Test Mode",
+        "description": "Turn test mode on or off. In test mode the reveal plays your test names (set on the plugin page) instead of the real lineup, Fetch Results only checks the connection to the results feed, and the plugin checks the feed every 30 seconds. Use it to test the matrix and your playlist without touching the real results.",
+        "script": "testmode.sh",
+        "args": [
+            {
+                "name": "State",
+                "description": "State",
+                "type": "string",
+                "optional": false,
+                "contents": [
+                    "On",
+                    "Off",
+                    "Toggle"
+                ],
+                "default": "On",
+                "help": "On plays test names, Off plays the real lineup."
+            }
+        ]
     },
     {
         "name": "Winner Reveal - Start",

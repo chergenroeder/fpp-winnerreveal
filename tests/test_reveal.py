@@ -100,6 +100,8 @@ class RevealTest(unittest.TestCase):
         cls.api = f"http://127.0.0.1:{server.server_address[1]}{wr.API_PREFIX}"
         threading.Thread(target=server.serve_forever, daemon=True).start()
         threading.Thread(target=cls.d.run, daemon=True).start()
+        wr.FEED_POLL_S = 0.5
+        threading.Thread(target=cls.d._poll_feed, daemon=True).start()
 
     def call(self, path, body=None):
         data = json.dumps(body).encode() if body is not None else None
@@ -120,6 +122,7 @@ class RevealTest(unittest.TestCase):
         return False
 
     def setUp(self):
+        self.call("testmode", {"test_mode": False})
         self.call("stop", {})
         self.wait(lambda: self.d.state == "idle")
         self.stub.feed = dict(FEED)
@@ -257,6 +260,61 @@ class RevealTest(unittest.TestCase):
         code, p = self.call("preview?w=192&h=96")
         self.assertEqual(code, 200)
         self.assertEqual([s["key"] for s in p["screens"]], ["intro", "third", "second", "total", "winner"])
+
+
+    # ── test mode ──
+    def test_test_mode_keeps_real_lineup_apart(self):
+        _, real = self.call("fetch", {})
+        code, r = self.call("testmode", {"test_mode": True})
+        self.assertEqual((code, r), (200, {"test_mode": True}))
+        _, lu = self.call("lineup")
+        self.assertTrue(lu["test"])
+        self.assertEqual(lu["places"][0]["name"], "The Test Family")   # the samples
+        # Typed-in test names are saved to the test lineup only
+        _, lu = self.call("lineup", {"rows": [{"name": "Grandma Test", "guess": 50}], "total": 49})
+        self.assertEqual(lu["places"][0]["name"], "Grandma Test")
+        # Fetch only checks the connection
+        code, r = self.call("fetch", {})
+        self.assertEqual(code, 200, r)
+        self.assertIn("Connected", r["message"])
+        self.assertEqual(r["lineup"]["places"][0]["name"], "Grandma Test")
+        # Play uses the test names
+        self.call("config", {"global": {"end": "hold"}})
+        self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state == "waiting", 10))
+        self.call("stop", {})
+        # Off again: the real lineup is untouched
+        self.call("testmode", {"test_mode": False})
+        _, lu = self.call("lineup")
+        self.assertFalse(lu["test"])
+        self.assertEqual(lu["rows"], real["lineup"]["rows"])
+        # Back on: the test names were kept
+        self.call("testmode", {"test_mode": "toggle"})
+        self.assertEqual(self.call("lineup")[1]["places"][0]["name"], "Grandma Test")
+        # Reset puts the samples back
+        _, lu = self.call("lineup/clear", {})
+        self.assertEqual(lu["places"][0]["name"], "The Test Family")
+
+    def test_test_mode_polls_feed(self):
+        self.stub.feed = {"closed": False, "answer": None, "eligible_entries": 7, "standings": []}
+        self.d.feed_check = {"at": None, "ok": None, "message": ""}
+        self.call("testmode", {"test_mode": True})
+        self.assertTrue(self.wait(lambda: self.d.feed_check.get("ok") is True, 5))
+        st = self.call("status")[1]
+        self.assertTrue(st["test_mode"])
+        self.assertIn("7 eligible entries", st["feed_check"]["message"])
+        self.assertIn("still open", st["feed_check"]["message"])
+        # A wrong token shows up on the next poll
+        self.call("config", {"feed": {"token": "wrong" * 10}})
+        self.assertTrue(self.wait(lambda: self.d.feed_check.get("ok") is False, 5))
+        self.assertIn("404", self.d.feed_check["message"])
+        self.call("config", {"feed": {"token": TOKEN}})
+
+    def test_check_connection_outside_test_mode(self):
+        code, c = self.call("feed/check", {})
+        self.assertEqual(code, 200)
+        self.assertTrue(c["ok"])
+        self.assertIn("4 families ready", c["message"])
 
 
 class LineupTest(unittest.TestCase):
