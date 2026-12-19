@@ -1,0 +1,71 @@
+{
+	"name": "Winner Reveal",
+	"repoName": "fpp-winnerreveal",
+	"author": "Chuck Hergenroeder",
+	"description": "Reveals a contest's winners on an LED matrix: an intro, 3rd place, 2nd place, the real number counting up, then the winner. Load the families and guesses from your contest site's results feed or type them in, untick anyone who isn't there, and play it from an FPP command or playlist. Can pause Show Marquee while it plays.",
+	"homeURL": "https://github.com/chergenroeder/fpp-winnerreveal",
+	"srcURL": "https://github.com/chergenroeder/fpp-winnerreveal.git",
+	"bugURL": "https://github.com/chergenroeder/fpp-winnerreveal/issues",
+	"releaseNotesStyle": "gitHistory",
+
+	"privacy": {
+		"summary": "Draws the reveal on a matrix here. When you press Fetch, it asks your contest site's results feed for the top families' names and guesses.",
+		"sends": [
+			{
+				"to": "the results feed address you type in",
+				"what": "a request carrying the feed token you saved",
+				"why": "to load the families' names, their guesses and the real number, only when you press Fetch or run the Fetch Results command",
+				"alwaysOn": false
+			},
+			{
+				"to": "http://the FPP player you set as FPP Host (this device by default)",
+				"what": "requests for the list of overlay models and to turn the chosen model on and off",
+				"why": "to draw on a matrix attached to that player",
+				"alwaysOn": false
+			}
+		],
+		"collects": [
+			{
+				"what": "family names and guesses for the reveal (fetched or typed in)",
+				"about": "third party",
+				"keptDays": null,
+				"canDelete": true,
+				"where": "/home/fpp/media/plugindata/fpp-winnerreveal/lineup.json"
+			},
+			{
+				"what": "the results feed token",
+				"about": "operator",
+				"keptDays": null,
+				"canDelete": true,
+				"where": "/home/fpp/media/plugindata/fpp-winnerreveal/feed_token"
+			}
+		],
+		"sensors": [],
+		"remoteAccess": "none",
+		"systemChanges": [
+			{
+				"kind": "service",
+				"what": "runs a background program whenever FPP is running, which draws the reveal"
+			},
+			{
+				"kind": "network",
+				"what": "its background program listens on 127.0.0.1:32341, reachable only from this device; FPP's web server passes requests to it"
+			}
+		],
+		"closedCode": false,
+		"other": "Anyone who can open this player's FPP pages can see the lineup, change it and play the reveal, the same as FPP itself. The Clear all names button, or uninstalling, deletes the lineup. If Show Marquee is installed and the pause option is on, it turns Show Marquee's output off while the reveal plays and back on after."
+	},
+
+	"dependencies": {
+		"packages": [ "python3-pil", "fonts-dejavu-core" ]
+	},
+
+	"versions": [
+		{
+			"minFPPVersion": "10.0",
+			"maxFPPVersion": "0",
+			"branch": "main",
+			"sha": ""
+		}
+	]
+}

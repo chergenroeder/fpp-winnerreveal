@@ -1,0 +1,87 @@
+# Winner Reveal (FPP plugin)
+
+Reveals a contest's winners on an LED matrix, one screen at a time:
+
+1. **Intro**: "And the winners are..." over twinkling lights
+2. **3rd place**: family name and guess
+3. **2nd place**: family name and guess
+4. **The real number**: counts up from 0, slowing as it gets close, then flashes
+5. **Winner**: the title flashes red, green and gold over confetti, with the name and guess
+
+Text is sized to fill whatever matrix you choose. A name too long for its line slides across so it can be read in full.
+
+It works next to [Show Marquee](https://github.com/chergenroeder/fpp-showmarquee): while the reveal plays it can pause Show Marquee, and it turns it back on afterwards.
+
+## Install
+
+In FPP, open **Content Setup → Plugin Manager** and install from this address:
+
+```
+https://raw.githubusercontent.com/chergenroeder/fpp-winnerreveal/main/pluginInfo.json
+```
+
+Then open **Content Setup → Winner Reveal**.
+
+## Set up (once)
+
+On the right of the plugin page:
+
+- **Matrix**: choose the overlay model for your matrix.
+- **Results feed**: the address of your contest site's results feed and its token. The token is saved on the player (in `plugindata/`, readable only by root) and is never shown again.
+- **Screens**: the words, colours and seconds for each screen. The light count screen counts up for its own number of seconds and then holds.
+- **At the end**: go blank after the winner's time, or keep the winner up until **Stop**.
+
+Press **Save settings**. Previews of every screen, at your matrix's size, appear under the Play buttons.
+
+## On the night
+
+1. When voting closes and the real number is set on the site, press **Fetch results**. It loads up to 10 families in order, closest first, and the real number. The FPP command **Winner Reveal - Fetch Results** does the same.
+2. **Untick any family that isn't there.** The next closest family moves up. *Who will be shown* lists the winner, 2nd and 3rd as they'll appear.
+3. To type the lineup in by hand, or fix it, edit any name, guess or the real number, use **Add a family**, then **Save lineup**. Nothing at showtime needs the internet once the lineup is saved.
+4. Play it:
+   - **Play (Auto)** runs every screen on its timer.
+   - **Play (Step)** shows each screen until **Next**, so the announcer can set the pace.
+   - **Stop** ends the reveal right away.
+5. When the contest is over, press **Clear all names**.
+
+## FPP commands
+
+| Command | What it does |
+|---|---|
+| `Winner Reveal - Play` (Auto / Step) | Starts the reveal. Pauses Show Marquee while it plays, if that option is on. |
+| `Winner Reveal - Next` | Moves to the next screen. After the last screen, it ends the reveal. |
+| `Winner Reveal - Stop` | Blanks the matrix, turns the model off and brings Show Marquee back. |
+| `Winner Reveal - Fetch Results` | Loads the lineup from the results feed. |
+| `Winner Reveal - Start` | Starts the background program if it isn't running. |
+
+**In a playlist**, a single **Winner Reveal - Play** command entry is enough. The reveal draws on its overlay model, so a sequence can keep playing underneath. Show Marquee is paused and resumed automatically. The command returns at once, so if the next entry has to wait for the reveal to finish, add a Pause for the length shown on the plugin page ("Auto mode runs about N seconds").
+
+## Results feed format
+
+`GET <address>` with the header `Authorization: Bearer <token>` returns:
+
+```json
+{
+  "closed": true,
+  "answer": 14210,
+  "standings": [
+    { "place": 1, "name": "The Smith Family", "guess": 14300, "diff": 90 }
+  ]
+}
+```
+
+`standings` are eligible entries, closest first. Only `name` and `guess` from each row, and `answer`, are used. An empty `standings` changes nothing, and the page says why (voting hasn't closed, or `answer` isn't set).
+
+## Privacy
+
+The plugin stores only what you fetch or type in: family names and guesses, in `/home/fpp/media/plugindata/fpp-winnerreveal/lineup.json`. **Clear all names** or uninstalling deletes them. It contacts the results feed only when you press Fetch or run the Fetch Results command.
+
+## Development
+
+```
+python3 -m unittest discover -s tests
+```
+
+The tests run the daemon against a fake fppd (overlay buffer and API), a fake results feed and a fake Show Marquee.
+
+The overlay output and the font lookup come from Show Marquee. GPL-3.0.

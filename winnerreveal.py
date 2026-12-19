@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""
+fpp-winnerreveal daemon
+
+Plays a contest winner reveal on one FPP pixel-overlay model: an intro, 3rd
+place, 2nd place, the real number counting up, then the winner. Keeps the
+settings and the lineup (the families and their guesses), fetches the lineup
+from a results feed on request, and serves a REST API on 127.0.0.1:32341 that
+FPP's web server proxies to (api.php) and the FPP command scripts call.
+"""
+
+import copy
+import json
+import logging
+import logging.handlers
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+import base64
+import io
+import urllib.error
+import urllib.request
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import List, Optional
+
+from reveal.fonts import FontIndex
+from reveal.output import OutputError, OverlayOutput, model_name_problem
+from reveal.sequence import build_screens, lineup_places
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+PLUGIN_NAME = "fpp-winnerreveal"
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+MEDIA_DIR = os.environ.get("MEDIADIR", "/home/fpp/media")
+LOG_DIR = os.environ.get("LOGDIR", os.path.join(MEDIA_DIR, "logs"))
+CONFIG_PATH = os.path.join(MEDIA_DIR, "config", f"plugin.{PLUGIN_NAME}.json")
+DEFAULT_CFG = os.path.join(PLUGIN_DIR, "config.json")
+# Names and the feed's token live in plugindata/, not config/: FPP's crash
+# bundles and settings backups copy config/.
+DATA_DIR = os.path.join(MEDIA_DIR, "plugindata", PLUGIN_NAME)
+LINEUP_PATH = os.path.join(DATA_DIR, "lineup.json")
+TOKEN_PATH = os.path.join(DATA_DIR, "feed_token")
+LOG_PATH = os.path.join(LOG_DIR, f"plugin-{PLUGIN_NAME}.log")
+API_HOST = os.environ.get("WR_API_HOST", "127.0.0.1")
+API_PORT = int(os.environ.get("WR_API_PORT", "32341"))
+API_PREFIX = "/api/plugin/winnerreveal"
+MARQUEE_API = os.environ.get("WR_MARQUEE_API", "http://127.0.0.1:32330/api/plugin/showmarquee")
+
+MAX_ROWS = 20
+NAME_MAX = 60
+
+
+def _git_commit() -> str:
+    try:
+        r = subprocess.run(["git", "-C", PLUGIN_DIR, "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=3)
+        return r.stdout.strip() if r.returncode == 0 else "unknown"
+    except Exception:
+        return "unknown"
+
+
+GIT_COMMIT = _git_commit()
+
+os.makedirs(LOG_DIR, exist_ok=True)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s",
+                    handlers=[logging.handlers.WatchedFileHandler(LOG_PATH)])
+log = logging.getLogger("winnerreveal")
+sys.excepthook = lambda t, e, tb: log.critical("Uncaught exception", exc_info=(t, e, tb))
+threading.excepthook = lambda a: a.exc_type is SystemExit or log.critical(
+    "Uncaught exception in thread", exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────
+
+def http_json(url: str, method: str = "GET", body=None, headers=None, timeout: float = 2.0):
+    """(status or None, parsed JSON or text)."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method, headers=dict(headers or {}))
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read(1024 * 1024)
+            try:
+                return r.status, json.loads(raw)
+            except ValueError:
+                return r.status, raw.decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(4096).decode(errors="replace")
+    except Exception as e:  # noqa: BLE001
+        return None, str(e)
+
+
+def get_fpp_models(host: str) -> List[dict]:
+    code, data = http_json(f"http://{host}/api/overlays/models")
+    return [{"name": m["Name"], "width": m.get("width"), "height": m.get("height")}
+            for m in (data if isinstance(data, list) else []) if isinstance(m, dict) and m.get("Name")]
+
+
+FONTS = FontIndex([os.path.join(PLUGIN_DIR, "fonts"), os.path.join(MEDIA_DIR, "fonts"),
+                   "/usr/share/fonts/", "/usr/local/share/fonts/"])
+
+
+def _deep_merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
+    return out
+
+
+def _atomic_write(path: str, text: str, mode: int = 0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def load_defaults() -> dict:
+    with open(DEFAULT_CFG) as f:
+        return json.load(f)
+
+
+def load_config() -> dict:
+    cfg = load_defaults()
+    try:
+        with open(CONFIG_PATH) as f:
+            cfg = _deep_merge(cfg, json.load(f))
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        log.error("Could not read %s (%s); using defaults", CONFIG_PATH, e)
+    return cfg
+
+
+def _int_or_none(v) -> Optional[int]:
+    if v is None or isinstance(v, bool) or str(v).strip() == "":
+        return None
+    try:
+        return int(str(v).replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def clean_lineup(body: dict) -> dict:
+    rows = []
+    for r in (body.get("rows") or [])[:MAX_ROWS]:
+        if not isinstance(r, dict):
+            continue
+        name = " ".join(str(r.get("name") or "").split())[:NAME_MAX]
+        guess = _int_or_none(r.get("guess"))
+        if not name and guess is None:
+            continue
+        rows.append({"name": name, "guess": guess, "present": bool(r.get("present", True))})
+    return {"rows": rows, "total": _int_or_none(body.get("total")),
+            "source": str(body.get("source") or "manual")[:20], "fetched_at": body.get("fetched_at")}
+
+
+def validate_config(cfg: dict) -> List[str]:
+    errs = []
+    g = cfg.get("global") or {}
+    if g.get("model") and model_name_problem(str(g["model"])):
+        errs.append("matrix: " + model_name_problem(str(g["model"])))
+    try:
+        fps = float(g.get("fps", 20))
+        if not 1 <= fps <= 60:
+            errs.append("frames per second must be 1 to 60")
+    except (TypeError, ValueError):
+        errs.append("frames per second must be a number")
+    if g.get("end") not in ("off", "hold"):
+        errs.append("end must be off or hold")
+    seq = cfg.get("sequence") or {}
+    for key in ("intro", "third", "second", "winner", "outro"):
+        try:
+            s = float((seq.get(key) or {}).get("seconds", 1))
+            if not 0.5 <= s <= 600:
+                errs.append(f"{key}: seconds must be 0.5 to 600")
+        except (TypeError, ValueError):
+            errs.append(f"{key}: seconds must be a number")
+    t = seq.get("total") or {}
+    for k in ("count_seconds", "hold_seconds"):
+        try:
+            if not 0 <= float(t.get(k, 1)) <= 600:
+                errs.append(f"light count: {k} must be 0 to 600")
+        except (TypeError, ValueError):
+            errs.append(f"light count: {k} must be a number")
+    url = str((cfg.get("feed") or {}).get("url") or "")
+    if url and not url.startswith(("https://", "http://")):
+        errs.append("results feed address must start with https://")
+    return errs
+
+
+# ── Daemon ───────────────────────────────────────────────────────────────────
+
+class RevealDaemon:
+    IDLE_S = 0.25
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self.cfg = load_config()
+        self.lineup = self._load_lineup()
+        # Playback, owned by the loop thread; requests arrive through _request
+        self._request: Optional[dict] = None
+        self.state = "idle"          # idle | playing | waiting | error
+        self.mode = "auto"
+        self.screen_index = -1
+        self.screen_keys: List[str] = []
+        self.error = ""
+        self.last_fetch = {"at": None, "ok": None, "message": ""}
+        log.info("winnerreveal @ %s starting as uid %d", GIT_COMMIT, os.geteuid())
+
+    # ── settings ──
+    def get_config(self) -> dict:
+        with self._lock:
+            return copy.deepcopy(self.cfg)
+
+    def config_for_page(self) -> dict:
+        cfg = self.get_config()
+        cfg.setdefault("feed", {})["token_set"] = bool(self._token())
+        return cfg
+
+    def update_config(self, new: dict) -> List[str]:
+        new = copy.deepcopy(new)
+        feed = new.get("feed") or {}
+        token = feed.pop("token", None)
+        clear = feed.pop("clear_token", False)
+        feed.pop("token_set", None)
+        with self._lock:
+            merged = _deep_merge(self.cfg, new)
+        errs = validate_config(merged)
+        if errs:
+            return errs
+        _atomic_write(CONFIG_PATH, json.dumps(merged, indent=2))
+        if clear:
+            try:
+                os.remove(TOKEN_PATH)
+            except FileNotFoundError:
+                pass
+        elif token:
+            _atomic_write(TOKEN_PATH, str(token).strip(), 0o600)
+        with self._lock:
+            self.cfg = merged
+        log.info("Settings saved")
+        return []
+
+    @staticmethod
+    def _token() -> str:
+        try:
+            with open(TOKEN_PATH) as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    # ── lineup ──
+    @staticmethod
+    def _load_lineup() -> dict:
+        try:
+            with open(LINEUP_PATH) as f:
+                return clean_lineup(json.load(f))
+        except FileNotFoundError:
+            return clean_lineup({})
+        except Exception as e:
+            log.error("Could not read %s: %s", LINEUP_PATH, e)
+            return clean_lineup({})
+
+    def get_lineup(self) -> dict:
+        with self._lock:
+            lu = copy.deepcopy(self.lineup)
+        lu["places"] = lineup_places(lu)
+        return lu
+
+    def set_lineup(self, body: dict) -> dict:
+        lu = clean_lineup(body)
+        _atomic_write(LINEUP_PATH, json.dumps(lu, indent=2), 0o600)
+        with self._lock:
+            self.lineup = lu
+        return self.get_lineup()
+
+    def clear_lineup(self) -> dict:
+        try:
+            os.remove(LINEUP_PATH)
+        except FileNotFoundError:
+            pass
+        with self._lock:
+            self.lineup = clean_lineup({})
+        log.info("Lineup cleared")
+        return self.get_lineup()
+
+    def fetch(self) -> dict:
+        """Replace the lineup with the results feed's standings, keeping any
+        family already marked absent as absent."""
+        url = str((self.get_config().get("feed") or {}).get("url") or "").strip()
+        token = self._token()
+        result = self._fetch(url, token)
+        self.last_fetch = {"at": datetime.now().isoformat(timespec="seconds"),
+                           "ok": "error" not in result, "message": result.get("error") or result.get("message", "")}
+        (log.error if "error" in result else log.info)("Fetch: %s", self.last_fetch["message"])
+        return result
+
+    def _fetch(self, url: str, token: str) -> dict:
+        if not url:
+            return {"error": "Set the results feed address first."}
+        if not token:
+            return {"error": "Set the results feed token first."}
+        code, data = http_json(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                               timeout=10)
+        if code is None:
+            return {"error": f"Couldn't reach the results feed: {data}"}
+        if code == 404:
+            return {"error": "The results feed said 404: check the address and token (and that REVEAL_TOKEN is set on the site)."}
+        if code == 429:
+            return {"error": "The results feed is refusing for a few minutes after too many wrong tokens."}
+        if code != 200 or not isinstance(data, dict):
+            return {"error": f"The results feed answered {code}."}
+        standings = data.get("standings") if isinstance(data.get("standings"), list) else []
+        if not standings:
+            why = ("voting hasn't closed yet" if not data.get("closed") else
+                   "the real light count isn't set in the site's admin yet" if data.get("answer") is None else
+                   "there are no eligible entries")
+            return {"error": f"The site has no standings yet: {why}. Nothing changed."}
+        with self._lock:
+            absent = {r["name"].lower() for r in self.lineup["rows"] if not r["present"] and r["name"]}
+        rows = []
+        for s in standings[:MAX_ROWS]:
+            if not isinstance(s, dict):
+                continue
+            name = " ".join(str(s.get("name") or "").split())[:NAME_MAX]
+            rows.append({"name": name, "guess": _int_or_none(s.get("guess")),
+                         "present": name.lower() not in absent})
+        lu = self.set_lineup({"rows": rows, "total": _int_or_none(data.get("answer")), "source": "site",
+                              "fetched_at": datetime.now().isoformat(timespec="seconds")})
+        unnamed = sum(1 for r in rows if not r["name"])
+        msg = f"Fetched {len(rows)} families and the light count ({lu['total']:,})."
+        if unnamed:
+            msg += f" {unnamed} have no name (erased after the contest?): type them in or untick them."
+        return {"message": msg, "lineup": lu}
+
+    # ── playback requests (from the API and FPP commands) ──
+    def play(self, mode: str = "auto") -> dict:
+        mode = "step" if str(mode).lower() == "step" else "auto"
+        cfg = self.get_config()
+        screens, problems = build_screens(cfg, self.get_lineup())
+        if not cfg["global"].get("model"):
+            problems.insert(0, "Choose the matrix (overlay model) first.")
+        if problems:
+            log.error("Play refused: %s", " ".join(problems))
+            return {"error": " ".join(problems)}
+        self._ask({"do": "play", "mode": mode})
+        return {"status": "playing", "mode": mode, "screens": [s.key for s in screens]}
+
+    def next(self) -> dict:
+        self._ask({"do": "next"})
+        return {"status": "ok"}
+
+    def stop_reveal(self) -> dict:
+        self._ask({"do": "stop"})
+        return {"status": "stopping"}
+
+    def _ask(self, req: dict):
+        with self._lock:
+            self._request = req
+        self._wake.set()
+
+    def _take_request(self) -> Optional[dict]:
+        with self._lock:
+            req, self._request = self._request, None
+        return req
+
+    def status(self) -> dict:
+        cfg = self.get_config()
+        lu = self.get_lineup()
+        screens, problems = build_screens(cfg, lu)
+        return {"state": self.state, "mode": self.mode, "error": self.error, "commit": GIT_COMMIT,
+                "screen": self.screen_keys[self.screen_index] if 0 <= self.screen_index < len(self.screen_keys) else None,
+                "screens": [s.key for s in screens], "ready_problems": problems,
+                "auto_seconds": round(sum(s.seconds for s in screens), 1),
+                "places": lu["places"], "total": lu["total"], "last_fetch": self.last_fetch,
+                "model": cfg["global"].get("model", ""), "uid": os.geteuid()}
+
+    # ── Show Marquee hand-off ──
+    def _marquee_output(self, on: bool) -> Optional[bool]:
+        """Set Show Marquee's output; returns what it was, or None if it isn't running."""
+        code, data = http_json(f"{MARQUEE_API}/config", timeout=1.5)
+        if code != 200 or not isinstance(data, dict):
+            return None
+        was = bool((data.get("global") or {}).get("enable_output", True))
+        if was != on:
+            c, resp = http_json(f"{MARQUEE_API}/output", "POST", {"enable_output": on}, timeout=2)
+            log.info("Show Marquee output %s (%s)", "on" if on else "off", c)
+        return was
+
+    # ── preview ──
+    def preview(self, width: int, height: int) -> dict:
+        from reveal.sequence import FADE_IN
+        cfg = self.get_config()
+        screens, problems = build_screens(cfg, self.get_lineup())
+        font = FONTS.resolve(str((cfg.get("sequence") or {}).get("font") or ""))[0]
+        out = []
+        for s in screens:
+            s.prepare(width, height, font, int(cfg["sequence"].get("min_font_size", 7)))
+            t = s.count_seconds + 1.5 if s.effect == "count" else FADE_IN + 0.01
+            buf = io.BytesIO()
+            s.frame(t).save(buf, "PNG")
+            out.append({"key": s.key, "seconds": round(s.run_seconds(), 1), "glides": s.glides,
+                        "png": base64.b64encode(buf.getvalue()).decode()})
+        return {"width": width, "height": height, "screens": out, "problems": problems}
+
+    # ── loop ──
+    def _wait(self, s: float):
+        self._wake.wait(s)
+        self._wake.clear()
+
+    def run(self):
+        out: Optional[OverlayOutput] = None
+        screens = []
+        idx = 0
+        started = 0.0
+        marquee_was: Optional[bool] = None
+        cfg = self.get_config()
+
+        def finish(reason: str):
+            nonlocal out, screens, marquee_was
+            if out is not None:
+                out.close(turn_off=True)
+            out, screens = None, []
+            if marquee_was and cfg["global"].get("pause_marquee", True):
+                self._marquee_output(True)
+            marquee_was = None
+            self.state, self.screen_index, self.screen_keys = "idle", -1, []
+            log.info("Reveal finished (%s)", reason)
+
+        while not self._stop.is_set():
+            req = self._take_request()
+            if req and req["do"] == "stop":
+                if out is not None or screens:
+                    finish("stopped")
+            elif req and req["do"] == "play":
+                if out is not None:
+                    out.close(turn_off=False)
+                    out = None
+                cfg = self.get_config()
+                g = cfg["global"]
+                self.error = ""
+                if g.get("pause_marquee", True) and marquee_was is None:
+                    marquee_was = self._marquee_output(False)
+                    if marquee_was:
+                        time.sleep(0.3)   # let it blank and let go of the model
+                try:
+                    cand = OverlayOutput(str(g.get("fpp_host") or "localhost"), str(g.get("model") or ""))
+                    cand.open()
+                    out = cand
+                except OutputError as e:
+                    self.error = str(e)
+                    self.state = "error"
+                    log.error("Output: %s", e)
+                    if marquee_was:
+                        self._marquee_output(True)
+                    marquee_was = None
+                    continue
+                screens, problems = build_screens(cfg, self.get_lineup())
+                font = FONTS.resolve(str(cfg["sequence"].get("font") or ""))[0]
+                for s in screens:
+                    s.prepare(out.width, out.height, font, int(cfg["sequence"].get("min_font_size", 7)))
+                self.mode = req["mode"]
+                self.screen_keys = [s.key for s in screens]
+                idx, started = 0, time.monotonic()
+                self.screen_index, self.state = 0, "playing"
+                log.info("Reveal started (%s mode, %dx%d, screens: %s)", self.mode, out.width, out.height,
+                         ", ".join(self.screen_keys))
+            elif req and req["do"] == "next" and screens:
+                if idx + 1 >= len(screens):
+                    finish("last screen, Next")
+                    continue
+                idx, started = idx + 1, time.monotonic()
+                self.screen_index, self.state = idx, "playing"
+
+            if out is None or not screens:
+                self._wait(self.IDLE_S)
+                continue
+
+            fps = min(60.0, max(1.0, float(cfg["global"].get("fps", 20) or 20)))
+            screen = screens[idx]
+            t = time.monotonic() - started
+            if self.mode == "auto" and t >= screen.run_seconds():
+                if idx + 1 < len(screens):
+                    idx, started, t = idx + 1, time.monotonic(), 0.0
+                    self.screen_index = idx
+                    screen = screens[idx]
+                elif cfg["global"].get("end", "off") == "off":
+                    finish("done")
+                    continue
+                else:
+                    self.state = "waiting"
+            elif self.mode == "step" and t >= screen.run_seconds():
+                self.state = "waiting"
+            try:
+                out.wait_picked_up(0.2)
+                out.write_rgb(screen.frame(t).tobytes())
+                out.on()
+            except OutputError as e:
+                self.error = str(e)
+                log.error("Output: %s", e)
+                finish("error")
+                self.state = "error"
+                continue
+            self._wait(1.0 / fps)
+        if out is not None:
+            finish("shutting down")
+
+    def shutdown(self):
+        self._stop.set()
+        self._wake.set()
+
+
+# ── REST API ─────────────────────────────────────────────────────────────────
+
+_daemon: Optional[RevealDaemon] = None
+
+
+class ApiHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        log.debug("HTTP %s", fmt % args)
+
+    def _send(self, code: int, data):
+        body = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        if n == 0:
+            return {}
+        if n > 256 * 1024:
+            return None
+        try:
+            return json.loads(self.rfile.read(n))
+        except Exception:
+            return None
+
+    def _route(self):
+        path, _, query = self.path.partition("?")
+        path = path.rstrip("/")
+        if not path.startswith(API_PREFIX + "/"):
+            return None, {}
+        q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+        return path[len(API_PREFIX) + 1:], q
+
+    def _result(self, r: dict):
+        self._send(400 if "error" in r else 200, r)
+
+    def do_GET(self):
+        route, q = self._route()
+        d = _daemon
+        if route == "status":
+            self._send(200, d.status())
+        elif route == "config":
+            self._send(200, d.config_for_page())
+        elif route == "lineup":
+            self._send(200, d.get_lineup())
+        elif route == "models":
+            self._send(200, get_fpp_models(str(d.get_config()["global"].get("fpp_host") or "localhost")))
+        elif route == "fonts":
+            self._send(200, sorted(FONTS.all().keys(), key=str.lower))
+        elif route == "preview":
+            try:
+                w = max(8, min(512, int(q.get("w", 192))))
+                h = max(8, min(512, int(q.get("h", 96))))
+            except ValueError:
+                return self._send(400, {"error": "w and h must be numbers"})
+            self._send(200, d.preview(w, h))
+        elif route == "version":
+            self._send(200, {"commit": GIT_COMMIT})
+        else:
+            self._send(404, {"error": "Not found"})
+
+    def do_POST(self):
+        route, _ = self._route()
+        d = _daemon
+        body = self._body()
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "Body must be a JSON object"})
+        if route == "config":
+            errs = d.update_config(body)
+            self._send(400, {"error": "; ".join(errs)}) if errs else self._send(200, {"status": "saved"})
+        elif route == "lineup":
+            self._send(200, d.set_lineup(body))
+        elif route == "lineup/clear":
+            self._send(200, d.clear_lineup())
+        elif route == "fetch":
+            self._result(d.fetch())
+        elif route == "play":
+            self._result(d.play(body.get("mode", "auto")))
+        elif route == "next":
+            self._result(d.next())
+        elif route == "stop":
+            self._result(d.stop_reveal())
+        elif route == "daemon/stop":
+            self._send(200, {"status": "stopping"})
+            threading.Thread(target=lambda: (time.sleep(0.5), os.kill(os.getpid(), signal.SIGTERM)), daemon=True).start()
+        elif route == "daemon/restart":
+            self._send(200, {"status": "restarting"})
+            threading.Thread(target=lambda: (time.sleep(0.5), os.execv(sys.executable, [sys.executable] + sys.argv)),
+                             daemon=True).start()
+        else:
+            self._send(404, {"error": "Not found"})
+
+
+class _Server(HTTPServer):
+    allow_reuse_address = True
+
+
+def main():
+    global _daemon
+    _daemon = RevealDaemon()
+    server = _Server((API_HOST, API_PORT), ApiHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    log.info("REST API listening on %s:%d", API_HOST, API_PORT)
+
+    def on_signal(sig, frame):
+        log.info("Received signal %d, shutting down", sig)
+        _daemon.shutdown()
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+    _daemon.run()
+    log.info("Stopped")
+
+
+if __name__ == "__main__":
+    main()

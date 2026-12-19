@@ -1,0 +1,42 @@
+[
+    {
+        "name": "Winner Reveal - Play",
+        "description": "Play the winner reveal on the chosen matrix: intro, 3rd place, 2nd place, the light count counting up, then the winner. Pauses Show Marquee while it plays (if that option is on) and brings it back at the end. Auto runs on the timings set on the plugin page; Step shows each screen until Winner Reveal - Next.",
+        "script": "play.sh",
+        "args": [
+            {
+                "name": "Mode",
+                "description": "Mode",
+                "type": "string",
+                "optional": false,
+                "contents": ["Auto", "Step"],
+                "default": "Auto",
+                "help": "Auto moves on by itself; Step waits for Winner Reveal - Next before each screen."
+            }
+        ]
+    },
+    {
+        "name": "Winner Reveal - Next",
+        "description": "Go to the next screen of the reveal. After the last screen it ends the reveal (the matrix goes blank and Show Marquee comes back).",
+        "script": "next.sh",
+        "args": []
+    },
+    {
+        "name": "Winner Reveal - Stop",
+        "description": "End the reveal now: blank the matrix, turn the overlay model off and bring Show Marquee back if the reveal paused it.",
+        "script": "stop.sh",
+        "args": []
+    },
+    {
+        "name": "Winner Reveal - Fetch Results",
+        "description": "Load the families and the light count from the results feed set on the plugin page. Families already marked as not present stay unticked.",
+        "script": "fetch.sh",
+        "args": []
+    },
+    {
+        "name": "Winner Reveal - Start",
+        "description": "Start the plugin's background program if it isn't running (it normally starts with FPP).",
+        "script": "start.sh",
+        "args": []
+    }
+]

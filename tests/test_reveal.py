@@ -1,0 +1,247 @@
+"""End to end: the daemon against a fake fppd, a fake results feed and a fake Show Marquee.
+
+Run from the plugin folder:  python3 -m unittest discover -s tests
+"""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+TMP = tempfile.mkdtemp(prefix="wr-test-")
+os.environ.update(MEDIADIR=TMP, LOGDIR=os.path.join(TMP, "logs"), WR_SHM_DIR=os.path.join(TMP, "shm"),
+                  WR_API_PORT="0")
+os.makedirs(os.environ["WR_SHM_DIR"], exist_ok=True)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+from fake_fpp import FakeFPP  # noqa: E402
+import winnerreveal as wr  # noqa: E402
+from reveal.sequence import build_screens, lineup_places  # noqa: E402
+
+TOKEN = "t" * 40
+FEED = {"title": "Guess the lights", "closed": True, "answer": 14210, "eligible_entries": 31, "standings": [
+    {"place": 1, "name": "The Smith Family", "guess": 14300, "diff": 90},
+    {"place": 2, "name": "The Hergenroeder Family", "guess": 14100, "diff": 110},
+    {"place": 3, "name": "The Lee Family", "guess": 14500, "diff": 290},
+    {"place": 4, "name": "The Park Family", "guess": 13800, "diff": 410},
+]}
+
+
+class _Stub:
+    """A tiny JSON server: the results feed and Show Marquee's API."""
+
+    def __init__(self):
+        self.feed = dict(FEED)
+        self.marquee_output = True
+        self.marquee_log = []
+        stub = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _json(self, code, data):
+                b = json.dumps(data).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_GET(self):
+                if self.path == "/api/reveal/lights":
+                    if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                        return self._json(404, {"error": "Not found"})
+                    return self._json(200, stub.feed)
+                if self.path == "/api/plugin/showmarquee/config":
+                    return self._json(200, {"global": {"enable_output": stub.marquee_output}})
+                self._json(404, {})
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length", 0) or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if self.path == "/api/plugin/showmarquee/output":
+                    stub.marquee_output = bool(body["enable_output"])
+                    stub.marquee_log.append(stub.marquee_output)
+                    return self._json(200, {"enable_output": stub.marquee_output})
+                self._json(404, {})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+class RevealTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.fpp = FakeFPP(os.environ["WR_SHM_DIR"], {"Matrix": (192, 96)}).start()
+        cls.stub = _Stub()
+        wr.MARQUEE_API = cls.stub.base + "/api/plugin/showmarquee"
+        cls.d = wr.RevealDaemon()
+        wr._daemon = cls.d
+        server = wr._Server(("127.0.0.1", 0), wr.ApiHandler)
+        cls.api = f"http://127.0.0.1:{server.server_address[1]}{wr.API_PREFIX}"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.d.run, daemon=True).start()
+
+    def call(self, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.api + "/" + path, data=data, method="POST" if data is not None else "GET",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def wait(self, cond, timeout=5.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def setUp(self):
+        self.call("stop", {})
+        self.wait(lambda: self.d.state == "idle")
+        self.stub.feed = dict(FEED)
+        self.stub.marquee_output = True
+        self.stub.marquee_log.clear()
+        code, _ = self.call("config", {
+            "global": {"model": "Matrix", "fpp_host": self.fpp.host, "end": "off", "pause_marquee": True},
+            "feed": {"url": self.stub.base + "/api/reveal/lights", "token": TOKEN},
+            "sequence": {"intro": {"seconds": 0.5}, "third": {"seconds": 0.5}, "second": {"seconds": 0.5},
+                         "total": {"count_seconds": 0.5, "hold_seconds": 0.5}, "winner": {"seconds": 0.5}}})
+        self.assertEqual(code, 200)
+
+    # ── fetching ──
+    def test_fetch_fills_lineup_and_keeps_absent(self):
+        code, r = self.call("fetch", {})
+        self.assertEqual(code, 200, r)
+        self.assertEqual(r["lineup"]["total"], 14210)
+        self.assertEqual([p["name"] for p in r["lineup"]["places"]],
+                         ["The Smith Family", "The Hergenroeder Family", "The Lee Family"])
+        # The winner isn't here: untick, and the next family moves up
+        lu = r["lineup"]
+        lu["rows"][0]["present"] = False
+        _, lu2 = self.call("lineup", lu)
+        self.assertEqual([p["name"] for p in lu2["places"]],
+                         ["The Hergenroeder Family", "The Lee Family", "The Park Family"])
+        # A fetch again keeps them unticked
+        _, r = self.call("fetch", {})
+        self.assertFalse(r["lineup"]["rows"][0]["present"])
+
+    def test_fetch_wrong_token(self):
+        self.call("config", {"feed": {"token": "wrong" * 10}})
+        code, r = self.call("fetch", {})
+        self.assertEqual(code, 400)
+        self.assertIn("404", r["error"])
+
+    def test_fetch_before_close_changes_nothing(self):
+        self.call("lineup", {"rows": [{"name": "Kept", "guess": 1}], "total": 2})
+        self.stub.feed = {"closed": False, "answer": None, "standings": []}
+        code, r = self.call("fetch", {})
+        self.assertEqual(code, 400)
+        self.assertIn("hasn't closed", r["error"])
+        _, lu = self.call("lineup")
+        self.assertEqual(lu["rows"][0]["name"], "Kept")
+
+    def test_token_not_in_config_or_page(self):
+        _, c = self.call("config")
+        self.assertTrue(c["feed"]["token_set"])
+        self.assertNotIn(TOKEN, json.dumps(c))
+        with open(wr.CONFIG_PATH) as f:
+            self.assertNotIn(TOKEN, f.read())
+        self.assertEqual(os.stat(wr.TOKEN_PATH).st_mode & 0o777, 0o600)
+
+    # ── playing ──
+    def test_auto_play_draws_then_restores_marquee(self):
+        self.call("fetch", {})
+        before = self.fpp.frames["Matrix"]
+        code, r = self.call("play", {"mode": "auto"})
+        self.assertEqual(code, 200, r)
+        self.assertEqual(r["screens"], ["intro", "third", "second", "total", "winner"])
+        self.assertTrue(self.wait(lambda: self.fpp.state["Matrix"] == 1))
+        self.assertFalse(self.stub.marquee_output)
+        self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
+        self.assertGreater(self.fpp.frames["Matrix"], before + 20)
+        self.assertEqual(self.fpp.state["Matrix"], 0)
+        self.assertEqual(self.stub.marquee_log, [False, True])
+
+    def test_marquee_left_off_if_it_was_off(self):
+        self.call("fetch", {})
+        self.stub.marquee_output = False
+        self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
+        self.assertEqual(self.stub.marquee_log, [])
+
+    def test_step_mode_waits_for_next(self):
+        self.call("fetch", {})
+        self.call("play", {"mode": "step"})
+        self.assertTrue(self.wait(lambda: self.d.state == "waiting"))
+        self.assertEqual(self.call("status")[1]["screen"], "intro")
+        time.sleep(0.5)
+        self.assertEqual(self.call("status")[1]["screen"], "intro")
+        for want in ("third", "second", "total", "winner"):
+            self.call("next", {})
+            self.assertTrue(self.wait(lambda: self.call("status")[1]["screen"] == want), want)
+        self.call("next", {})
+        self.assertTrue(self.wait(lambda: self.d.state == "idle"))
+        self.assertEqual(self.fpp.state["Matrix"], 0)
+        self.assertTrue(self.stub.marquee_output)
+
+    def test_hold_keeps_winner_until_stop(self):
+        self.call("fetch", {})
+        self.call("config", {"global": {"end": "hold"}})
+        self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state == "waiting", 10))
+        self.assertEqual(self.call("status")[1]["screen"], "winner")
+        self.assertEqual(self.fpp.state["Matrix"], 1)
+        self.call("stop", {})
+        self.assertTrue(self.wait(lambda: self.d.state == "idle"))
+        self.assertEqual(self.fpp.state["Matrix"], 0)
+        self.assertTrue(self.stub.marquee_output)
+
+    def test_play_refused_without_lineup(self):
+        self.call("lineup/clear", {})
+        code, r = self.call("play", {"mode": "auto"})
+        self.assertEqual(code, 400)
+        self.assertIn("No families", r["error"])
+
+    def test_preview(self):
+        self.call("fetch", {})
+        code, p = self.call("preview?w=192&h=96")
+        self.assertEqual(code, 200)
+        self.assertEqual([s["key"] for s in p["screens"]], ["intro", "third", "second", "total", "winner"])
+
+
+class LineupTest(unittest.TestCase):
+    def test_closest_present_first_ties_keep_order(self):
+        lu = {"total": 100, "rows": [{"name": "A", "guess": 110}, {"name": "B", "guess": 90},
+                                     {"name": "C", "guess": 100, "present": False}, {"name": "D", "guess": 105},
+                                     {"name": "", "guess": 100}]}
+        self.assertEqual([p["name"] for p in lineup_places(lu)], ["D", "A", "B"])
+
+    def test_fewer_than_three(self):
+        screens, problems = build_screens(wr.load_defaults(), {"total": 5, "rows": [{"name": "A", "guess": 4}]})
+        self.assertEqual([s.key for s in screens], ["intro", "total", "winner"])
+        self.assertEqual(problems, [])
+
+    def test_clean_lineup(self):
+        lu = wr.clean_lineup({"rows": [{"name": "  The   Smith  Family ", "guess": "12,345"}, {"name": "", "guess": ""}],
+                              "total": "14,210"})
+        self.assertEqual(lu["rows"], [{"name": "The Smith Family", "guess": 12345, "present": True}])
+        self.assertEqual(lu["total"], 14210)
+
+
+if __name__ == "__main__":
+    unittest.main()

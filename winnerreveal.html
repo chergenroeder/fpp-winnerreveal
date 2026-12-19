@@ -1,0 +1,376 @@
+<!-- Winner Reveal settings page. FPP wraps this in its own page (Bootstrap 5, jQuery). -->
+<style>
+  #wr-root { max-width: 1100px; }
+  #wr-root .wr-lbl { font-size: .78em; color: var(--bs-secondary-color); text-transform: uppercase;
+                     letter-spacing: .07em; font-weight: 600; margin: 14px 0 6px; }
+  #wr-root .wr-hidden { display: none !important; }
+  #wr-root .wr-prev { display: flex; flex-wrap: wrap; gap: 10px; }
+  #wr-root .wr-prev figure { margin: 0; }
+  #wr-root .wr-prev img { image-rendering: pixelated; background: #000; border: 1px solid var(--bs-border-color); display: block; }
+  #wr-root .wr-prev figcaption { font-size: .8em; color: var(--bs-secondary-color); }
+  #wr-root td input.form-control { min-width: 6rem; }
+  #wr-root .wr-color { width: 3.2rem; padding: .15rem; }
+  #wr-root .wr-absent input[type=text], #wr-root .wr-absent input[type=number] { text-decoration: line-through; opacity: .6; }
+</style>
+
+<div class="container-fluid px-3 py-3" id="wr-root">
+  <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+    <strong class="fs-5">Winner Reveal</strong>
+    <span id="wr-badge" class="badge bg-secondary">Loading…</span>
+    <span class="small text-muted" id="wr-state"></span>
+    <div class="ms-auto d-flex gap-1">
+      <a class="btn btn-sm btn-link" href="https://github.com/chergenroeder/fpp-winnerreveal#readme" target="_blank" rel="noopener noreferrer">Help</a>
+      <button type="button" class="btn btn-sm btn-outline-success" data-daemon="start">Start</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-daemon="restart">Restart</button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-daemon="stop">Stop</button>
+    </div>
+  </div>
+  <div class="alert alert-danger py-2 small wr-hidden" id="wr-error"></div>
+  <div class="alert py-2 small wr-hidden" id="wr-msg"></div>
+
+  <div class="row g-3">
+    <!-- Show time -->
+    <div class="col-lg-7">
+      <div class="card"><div class="card-body">
+        <div class="wr-lbl">1 · Results</div>
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <button type="button" class="btn btn-primary btn-sm" id="wr-fetch">Fetch results</button>
+          <span class="small text-muted" id="wr-fetch-info"></span>
+        </div>
+        <div class="row g-2 align-items-center mb-2">
+          <label class="col-auto col-form-label col-form-label-sm" for="wr-total">Real light count</label>
+          <div class="col-auto"><input type="number" min="0" class="form-control form-control-sm" id="wr-total" style="width:9rem"></div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-1">
+            <thead><tr><th title="Ticked families can be shown">Here</th><th>Family name (shown on the matrix)</th><th>Guess</th><th>Off by</th><th></th></tr></thead>
+            <tbody id="wr-rows"></tbody>
+          </table>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="wr-add">Add a family</button>
+          <button type="button" class="btn btn-success btn-sm" id="wr-save-lineup">Save lineup</button>
+          <button type="button" class="btn btn-outline-danger btn-sm ms-auto" id="wr-clear">Clear all names</button>
+        </div>
+        <div class="small text-muted">Untick a family that isn't at the event: the next closest family moves up. Closest guess wins; a tie keeps the order the site sent (earliest entry first). Save after any change.</div>
+
+        <div class="wr-lbl">2 · Who will be shown</div>
+        <ol id="wr-places" class="mb-2"></ol>
+
+        <div class="wr-lbl">3 · Play</div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-success btn-sm" data-play="auto">Play (Auto)</button>
+          <button type="button" class="btn btn-outline-success btn-sm" data-play="step">Play (Step)</button>
+          <button type="button" class="btn btn-outline-primary btn-sm" id="wr-next">Next</button>
+          <button type="button" class="btn btn-outline-danger btn-sm" id="wr-stop">Stop</button>
+        </div>
+        <div class="small text-muted mt-2" id="wr-runtime"></div>
+        <div class="small text-muted mt-1">FPP commands: <code>Winner Reveal - Play</code> (Auto / Step), <code>- Next</code>, <code>- Stop</code>, <code>- Fetch Results</code>.</div>
+      </div></div>
+
+      <div class="card mt-3"><div class="card-body">
+        <div class="wr-lbl mt-0">Preview <span class="text-lowercase" id="wr-prev-size"></span></div>
+        <div class="wr-prev" id="wr-prev"></div>
+        <div class="small text-muted mt-1">A still of each screen at the matrix's size. The light count counts up from 0 and the winner's title flashes when it plays.</div>
+      </div></div>
+    </div>
+
+    <!-- Settings -->
+    <div class="col-lg-5">
+      <div class="card"><div class="card-body">
+        <div class="wr-lbl mt-0">Matrix</div>
+        <select class="form-select form-select-sm" id="wr-model"></select>
+        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="wr-pause-marquee">
+          <label class="form-check-label small" for="wr-pause-marquee">Pause Show Marquee while the reveal plays, then bring it back</label></div>
+        <div class="row g-2 mt-1">
+          <div class="col-7"><label class="small" for="wr-end">At the end (Auto)</label>
+            <select class="form-select form-select-sm" id="wr-end">
+              <option value="off">Go blank after the winner's time</option>
+              <option value="hold">Keep the winner up until Stop</option></select></div>
+          <div class="col-5"><label class="small" for="wr-fps">Frames/s</label>
+            <input type="number" class="form-control form-control-sm" id="wr-fps" min="1" max="60"></div>
+        </div>
+
+        <div class="wr-lbl">Results feed</div>
+        <input type="url" class="form-control form-control-sm mb-1" id="wr-url" placeholder="https://vote.example.com/api/reveal/lights">
+        <input type="password" class="form-control form-control-sm" id="wr-token" autocomplete="off" placeholder="Token">
+        <div class="small text-muted mt-1" id="wr-token-info"></div>
+
+        <div class="wr-lbl">Screens</div>
+        <table class="table table-sm align-middle mb-1">
+          <thead><tr><th>On</th><th>Text</th><th>Seconds</th><th>Color</th></tr></thead>
+          <tbody>
+            <tr><td><input class="form-check-input" type="checkbox" id="wr-intro-on"></td>
+                <td><input class="form-control form-control-sm" id="wr-intro-text"></td>
+                <td><input type="number" step="0.5" class="form-control form-control-sm" id="wr-intro-s" style="width:5rem"></td>
+                <td><input type="color" class="form-control form-control-color wr-color" id="wr-c-title" title="Intro and light count title"></td></tr>
+            <tr><td><input class="form-check-input" type="checkbox" id="wr-third-on"></td>
+                <td><input class="form-control form-control-sm" id="wr-third-title"></td>
+                <td><input type="number" step="0.5" class="form-control form-control-sm" id="wr-third-s" style="width:5rem"></td>
+                <td><input type="color" class="form-control form-control-color wr-color" id="wr-c-third"></td></tr>
+            <tr><td><input class="form-check-input" type="checkbox" id="wr-second-on"></td>
+                <td><input class="form-control form-control-sm" id="wr-second-title"></td>
+                <td><input type="number" step="0.5" class="form-control form-control-sm" id="wr-second-s" style="width:5rem"></td>
+                <td><input type="color" class="form-control form-control-color wr-color" id="wr-c-second"></td></tr>
+            <tr><td><input class="form-check-input" type="checkbox" id="wr-total-on"></td>
+                <td><input class="form-control form-control-sm" id="wr-total-title">
+                    <div class="small text-muted">counts up for <input type="number" step="0.5" id="wr-total-count" style="width:4rem"> s, then holds</div></td>
+                <td><input type="number" step="0.5" class="form-control form-control-sm" id="wr-total-hold" style="width:5rem"></td>
+                <td><input type="color" class="form-control form-control-color wr-color" id="wr-c-number" title="The number"></td></tr>
+            <tr><td><input class="form-check-input" type="checkbox" checked disabled></td>
+                <td><input class="form-control form-control-sm" id="wr-winner-title"></td>
+                <td><input type="number" step="0.5" class="form-control form-control-sm" id="wr-winner-s" style="width:5rem"></td>
+                <td><input type="color" class="form-control form-control-color wr-color" id="wr-c-winner"></td></tr>
+            <tr><td><input class="form-check-input" type="checkbox" id="wr-outro-on"></td>
+                <td><input class="form-control form-control-sm" id="wr-outro-text"></td>
+                <td><input type="number" step="0.5" class="form-control form-control-sm" id="wr-outro-s" style="width:5rem"></td>
+                <td></td></tr>
+          </tbody>
+        </table>
+        <div class="row g-2">
+          <div class="col-8"><label class="small" for="wr-guess-text">Guess line (<code>{guess}</code> = the number)</label>
+            <input class="form-control form-control-sm" id="wr-guess-text"></div>
+          <div class="col-2"><label class="small" for="wr-c-guess">Guess</label>
+            <input type="color" class="form-control form-control-color wr-color" id="wr-c-guess"></div>
+          <div class="col-2"><label class="small" for="wr-c-name">Name</label>
+            <input type="color" class="form-control form-control-color wr-color" id="wr-c-name"></div>
+          <div class="col-8"><label class="small" for="wr-font">Font</label>
+            <select class="form-select form-select-sm" id="wr-font"></select></div>
+          <div class="col-4"><label class="small" for="wr-minfont">Smallest size</label>
+            <input type="number" min="5" max="40" class="form-control form-control-sm" id="wr-minfont"></div>
+        </div>
+        <div class="small text-muted mt-1">Text is sized to fill the matrix. A name too long to fit at the smallest size slides across its line.</div>
+        <button type="button" class="btn btn-primary btn-sm mt-3" id="wr-save">Save settings</button>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const API = '/api/plugin/fpp-winnerreveal/';
+  const $ = (s) => document.querySelector('#wr-root ' + s);
+  let cfg = null, lineup = { rows: [], total: null }, models = [];
+
+  async function api(path, opts) {
+    const r = await fetch(API + path, opts);
+    let data = {};
+    try { data = await r.json(); } catch (e) {}
+    if (!r.ok || (data && data.error && path !== 'status')) throw new Error((data && data.error) || ('HTTP ' + r.status));
+    return data;
+  }
+  const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+  function msg(text, kind) {
+    const el = $('#wr-msg');
+    el.className = 'alert py-2 small alert-' + (kind || 'success');
+    el.textContent = text;
+    clearTimeout(msg._t);
+    msg._t = setTimeout(() => el.classList.add('wr-hidden'), 8000);
+  }
+  const fmt = (n) => (n === null || n === undefined || n === '') ? '' : Number(n).toLocaleString('en-US');
+  const int = (v) => { const s = String(v ?? '').replace(/,/g, '').trim(); return s === '' || !isFinite(Number(s)) ? null : Math.round(Number(s)); };
+
+  // ── lineup table ──
+  function readRows() {
+    return [...document.querySelectorAll('#wr-rows tr')].map(tr => ({
+      present: tr.querySelector('.wr-here').checked,
+      name: tr.querySelector('.wr-name').value,
+      guess: int(tr.querySelector('.wr-guess').value),
+    }));
+  }
+  function readLineup() { return { rows: readRows(), total: int($('#wr-total').value), source: lineup.source, fetched_at: lineup.fetched_at }; }
+
+  function drawRows(rows) {
+    const tb = $('#wr-rows'); tb.textContent = '';
+    rows.forEach((r) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><input type="checkbox" class="form-check-input wr-here"></td>' +
+        '<td><input type="text" maxlength="60" class="form-control form-control-sm wr-name"></td>' +
+        '<td><input type="number" min="0" class="form-control form-control-sm wr-guess" style="width:7rem"></td>' +
+        '<td class="small wr-diff"></td>' +
+        '<td><button type="button" class="btn btn-sm btn-link text-danger p-0 wr-del" title="Remove">✕</button></td>';
+      tr.querySelector('.wr-here').checked = r.present !== false;
+      tr.querySelector('.wr-name').value = r.name || '';
+      tr.querySelector('.wr-guess').value = r.guess ?? '';
+      tr.querySelector('.wr-del').addEventListener('click', () => { tr.remove(); refreshLocal(); });
+      tr.querySelectorAll('input').forEach(i => i.addEventListener('input', refreshLocal));
+      tb.appendChild(tr);
+    });
+    refreshLocal();
+  }
+
+  // Mirrors the daemon's lineup_places(): present, named, with a guess; closest first, ties keep order
+  function places(lu) {
+    let rows = lu.rows.map((r, i) => ({ ...r, i })).filter(r => r.present && r.name.trim() && r.guess !== null);
+    if (lu.total !== null) rows = rows.map(r => ({ ...r, diff: Math.abs(r.guess - lu.total) })).sort((a, b) => a.diff - b.diff || a.i - b.i);
+    return rows.slice(0, 3);
+  }
+  function refreshLocal() {
+    const lu = readLineup();
+    document.querySelectorAll('#wr-rows tr').forEach((tr, i) => {
+      const r = lu.rows[i];
+      tr.classList.toggle('wr-absent', !r.present);
+      tr.querySelector('.wr-diff').textContent = (lu.total !== null && r.guess !== null) ? fmt(Math.abs(r.guess - lu.total)) : '';
+    });
+    const ol = $('#wr-places'); ol.textContent = '';
+    const p = places(lu);
+    const labels = ['Winner', '2nd place', '3rd place'];
+    if (!p.length) { const li = document.createElement('li'); li.className = 'text-muted'; li.textContent = 'Nobody yet: fetch the results or add families.'; ol.appendChild(li); }
+    p.forEach((r, i) => { const li = document.createElement('li'); li.textContent = `${labels[i]}: ${r.name.trim()} (guess ${fmt(r.guess)}${r.diff !== undefined ? ', off by ' + fmt(r.diff) : ''})`; ol.appendChild(li); });
+    const dirty = JSON.stringify(lu.rows) !== JSON.stringify(lineup.rows.map(r => ({ present: r.present, name: r.name, guess: r.guess }))) || lu.total !== lineup.total;
+    $('#wr-save-lineup').textContent = dirty ? 'Save lineup *' : 'Save lineup';
+  }
+
+  function showLineup(lu) {
+    lineup = lu;
+    $('#wr-total').value = lu.total ?? '';
+    drawRows(lu.rows);
+    $('#wr-fetch-info').textContent = lu.fetched_at ? `${lu.source === 'site' ? 'Fetched' : 'Saved'} ${lu.fetched_at.replace('T', ' ')}` : '';
+  }
+
+  // ── settings ──
+  const v = (id) => $(id).value;
+  const chk = (id) => $(id).checked;
+  function showConfig(c) {
+    cfg = c;
+    const g = c.global, s = c.sequence, col = s.colors;
+    $('#wr-pause-marquee').checked = g.pause_marquee !== false;
+    $('#wr-end').value = g.end || 'off';
+    $('#wr-fps').value = g.fps;
+    $('#wr-url').value = c.feed.url || '';
+    $('#wr-token').value = '';
+    $('#wr-token-info').textContent = c.feed.token_set ? 'A token is saved. Type a new one to replace it.' : 'No token saved yet.';
+    $('#wr-intro-on').checked = s.intro.enabled; $('#wr-intro-text').value = s.intro.text; $('#wr-intro-s').value = s.intro.seconds;
+    $('#wr-third-on').checked = s.third.enabled; $('#wr-third-title').value = s.third.title; $('#wr-third-s').value = s.third.seconds;
+    $('#wr-second-on').checked = s.second.enabled; $('#wr-second-title').value = s.second.title; $('#wr-second-s').value = s.second.seconds;
+    $('#wr-total-on').checked = s.total.enabled; $('#wr-total-title').value = s.total.title;
+    $('#wr-total-count').value = s.total.count_seconds; $('#wr-total-hold').value = s.total.hold_seconds;
+    $('#wr-winner-title').value = s.winner.title; $('#wr-winner-s').value = s.winner.seconds;
+    $('#wr-outro-on').checked = s.outro.enabled; $('#wr-outro-text').value = s.outro.text; $('#wr-outro-s').value = s.outro.seconds;
+    $('#wr-guess-text').value = s.guess_text; $('#wr-minfont').value = s.min_font_size;
+    for (const k of ['title', 'third', 'second', 'number', 'winner', 'guess', 'name']) $('#wr-c-' + k).value = col[k] || '#ffffff';
+    fillModels(); fillFonts();
+  }
+  function readConfig() {
+    const num = (id) => Number(v(id));
+    const out = {
+      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), end: v('#wr-end'), fps: num('#wr-fps') },
+      feed: { url: v('#wr-url').trim() },
+      sequence: {
+        font: v('#wr-font'), min_font_size: num('#wr-minfont'), guess_text: v('#wr-guess-text'),
+        intro: { enabled: chk('#wr-intro-on'), text: v('#wr-intro-text'), seconds: num('#wr-intro-s') },
+        third: { enabled: chk('#wr-third-on'), title: v('#wr-third-title'), seconds: num('#wr-third-s') },
+        second: { enabled: chk('#wr-second-on'), title: v('#wr-second-title'), seconds: num('#wr-second-s') },
+        total: { enabled: chk('#wr-total-on'), title: v('#wr-total-title'), count_seconds: num('#wr-total-count'), hold_seconds: num('#wr-total-hold') },
+        winner: { title: v('#wr-winner-title'), seconds: num('#wr-winner-s') },
+        outro: { enabled: chk('#wr-outro-on'), text: v('#wr-outro-text'), seconds: num('#wr-outro-s') },
+        colors: {},
+      },
+    };
+    for (const k of ['title', 'third', 'second', 'number', 'winner', 'guess', 'name']) out.sequence.colors[k] = v('#wr-c-' + k);
+    const tok = v('#wr-token').trim();
+    if (tok) out.feed.token = tok;
+    return out;
+  }
+  function fillModels() {
+    const sel = $('#wr-model'); sel.textContent = '';
+    const cur = cfg ? cfg.global.model : '';
+    const add = (val, text) => { const o = document.createElement('option'); o.value = val; o.textContent = text; sel.appendChild(o); };
+    add('', '— choose the matrix (overlay model) —');
+    models.forEach(m => add(m.name, `${m.name} (${m.width}×${m.height})`));
+    if (cur && !models.some(m => m.name === cur)) add(cur, cur + ' (not found in FPP)');
+    sel.value = cur;
+  }
+  let fonts = [];
+  function fillFonts() {
+    const sel = $('#wr-font'); sel.textContent = '';
+    const cur = cfg ? cfg.sequence.font : '';
+    const list = fonts.includes(cur) || !cur ? fonts : [cur, ...fonts];
+    list.forEach(f => { const o = document.createElement('option'); o.value = f; o.textContent = f; sel.appendChild(o); });
+    sel.value = cur;
+  }
+
+  // ── status and preview ──
+  async function loadStatus() {
+    let st;
+    try { st = await api('status'); } catch (e) { st = { error: e.message }; }
+    const b = $('#wr-badge');
+    if (st.state === undefined) {
+      b.className = 'badge bg-danger'; b.textContent = 'Not running';
+      $('#wr-state').textContent = st.error || '';
+      return;
+    }
+    const names = { idle: 'Ready', playing: 'Playing', waiting: 'Waiting', error: 'Error' };
+    b.className = 'badge ' + ({ playing: 'bg-success', waiting: 'bg-info', error: 'bg-danger' }[st.state] || 'bg-secondary');
+    b.textContent = names[st.state] || st.state;
+    $('#wr-state').textContent = st.screen ? `Screen: ${st.screen} (${st.mode})` : '';
+    const err = $('#wr-error');
+    err.classList.toggle('wr-hidden', !st.error);
+    err.textContent = st.error || '';
+    $('#wr-runtime').textContent = st.ready_problems.length ? st.ready_problems.join(' ')
+      : `Ready: ${st.screens.join(' → ')}. Auto mode runs about ${Math.round(st.auto_seconds)} seconds.`;
+  }
+  async function loadPreview() {
+    const m = models.find(x => x.name === (cfg && cfg.global.model));
+    const w = m ? m.width : 192, h = m ? m.height : 96;
+    $('#wr-prev-size').textContent = `(${w}×${h}${m ? '' : ', no matrix chosen yet'})`;
+    let p;
+    try { p = await api(`preview?w=${w}&h=${h}`); } catch (e) { return; }
+    const box = $('#wr-prev'); box.textContent = '';
+    const scale = Math.max(1, Math.floor(300 / w));
+    p.screens.forEach(s => {
+      const f = document.createElement('figure');
+      const img = document.createElement('img');
+      img.src = 'data:image/png;base64,' + s.png; img.width = w * scale; img.height = h * scale;
+      const cap = document.createElement('figcaption');
+      cap.textContent = `${s.key} · ${s.seconds}s${s.glides ? ' · name slides' : ''}`;
+      f.append(img, cap); box.appendChild(f);
+    });
+  }
+
+  async function loadAll() {
+    try {
+      [models, fonts] = await Promise.all([api('models'), api('fonts')]);
+      showConfig(await api('config'));
+      showLineup(await api('lineup'));
+    } catch (e) { msg('Could not load: ' + e.message, 'danger'); }
+    loadStatus(); loadPreview();
+  }
+
+  // ── buttons ──
+  const on = (sel, fn) => $(sel).addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true;
+    try { await fn(btn); } catch (e) { msg(e.message, 'danger'); } finally { btn.disabled = false; loadStatus(); }
+  });
+  on('#wr-add', async () => { const rows = readRows(); rows.push({ name: '', guess: null, present: true }); drawRows(rows); });
+  on('#wr-save-lineup', async () => { showLineup(await post('lineup', { ...readLineup(), source: 'manual', fetched_at: new Date().toISOString().slice(0, 19) })); msg('Lineup saved.'); loadPreview(); });
+  on('#wr-clear', async () => {
+    if (!window.confirm('Remove every family name and guess from this player?')) return;
+    showLineup(await post('lineup/clear')); msg('Names cleared.'); loadPreview();
+  });
+  on('#wr-fetch', async () => {
+    const r = await post('fetch');
+    showLineup(r.lineup); msg(r.message); loadPreview();
+  });
+  on('#wr-save', async () => { await post('config', readConfig()); showConfig(await api('config')); msg('Settings saved.'); loadPreview(); });
+  on('#wr-next', async () => post('next'));
+  on('#wr-stop', async () => post('stop'));
+  document.querySelectorAll('#wr-root [data-play]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try {
+      const unsaved = $('#wr-save-lineup').textContent.endsWith('*');
+      if (unsaved) await post('lineup', { ...readLineup(), source: 'manual', fetched_at: new Date().toISOString().slice(0, 19) }).then(showLineup);
+      await post('play', { mode: b.dataset.play });
+    } catch (e) { msg(e.message, 'danger'); } finally { b.disabled = false; loadStatus(); }
+  }));
+  document.querySelectorAll('#wr-root [data-daemon]').forEach(b => b.addEventListener('click', async () => {
+    try { await post('daemon/' + b.dataset.daemon); } catch (e) {}
+    setTimeout(loadAll, 1800);
+  }));
+  $('#wr-total').addEventListener('input', refreshLocal);
+
+  loadAll();
+  setInterval(loadStatus, 2000);
+})();
+</script>

@@ -1,0 +1,33 @@
+{
+    "global": {
+        "fpp_host": "localhost",
+        "model": "",
+        "fps": 20,
+        "end": "off",
+        "pause_marquee": true
+    },
+    "feed": {
+        "url": ""
+    },
+    "sequence": {
+        "font": "DejaVuSans-Bold",
+        "min_font_size": 7,
+        "guess_text": "Guess: {guess}",
+        "intro":  { "enabled": true,  "text": "And the winners are...", "seconds": 5 },
+        "third":  { "enabled": true,  "title": "3rd Place", "seconds": 8 },
+        "second": { "enabled": true,  "title": "2nd Place", "seconds": 8 },
+        "total":  { "enabled": true,  "title": "Total lights", "count_seconds": 8, "hold_seconds": 4 },
+        "winner": { "title": "WINNER!", "seconds": 30 },
+        "outro":  { "enabled": false, "text": "Congratulations!", "seconds": 6 },
+        "colors": {
+            "title":   "#ffffff",
+            "third":   "#cd7f32",
+            "second":  "#c0c0c0",
+            "winner":  "#ffd700",
+            "name":    "#ffffff",
+            "guess":   "#00ff00",
+            "number":  "#ff0000",
+            "sparkle": "#ffffff"
+        }
+    }
+}
