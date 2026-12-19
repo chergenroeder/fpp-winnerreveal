@@ -135,7 +135,7 @@ class RevealTest(unittest.TestCase):
         self.fpp.started.clear()
         code, _ = self.call("config", {
             "global": {"model": "Matrix", "fpp_host": self.fpp.host, "end": "off", "end_playlist": "", "stop_on_playlist": True, "pause_marquee": True,
-                       "pause_scroller": True},
+                       "pause_scroller": True, "after": "restore"},
             "feed": {"url": self.stub.base + "/api/reveal/lights", "token": TOKEN},
             "sequence": {"intro": {"seconds": 0.5}, "third": {"seconds": 0.5}, "second": {"seconds": 0.5},
                          "total": {"count_seconds": 0.5, "hold_seconds": 0.5}, "winner": {"seconds": 0.5}}})
@@ -311,6 +311,23 @@ class RevealTest(unittest.TestCase):
             self.assertTrue(self.stub.scroller_output)
         finally:
             self.call("config", {"sequence": {"winner": {"seconds": 0.5}}})
+
+    def test_after_turns_on_only_the_chosen_one(self):
+        self.call("fetch", {})
+        for after, marquee_before, want_marquee, want_scroller in (
+                ("scroller", True, False, True),   # both were on: only Scroller comes back
+                ("scroller", False, False, True),
+                ("marquee", False, True, False),
+                ("none", True, False, False),
+                ("restore", True, True, True)):
+            self.stub.marquee_output, self.stub.scroller_output = marquee_before, True
+            self.call("config", {"global": {"after": after}})
+            self.call("play", {"mode": "auto"})
+            self.assertTrue(self.wait(lambda: self.d.state != "idle"))
+            self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
+            self.assertEqual((self.stub.marquee_output, self.stub.scroller_output), (want_marquee, want_scroller), after)
+        self.assertEqual(self.call("config", {"global": {"after": "both"}})[0], 400)
+        self.call("config", {"global": {"after": "restore"}})
 
     def test_stop_does_not_start_playlist(self):
         self.call("fetch", {})

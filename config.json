@@ -10,7 +10,8 @@
         "test_mode": false,
         "test_randomize": true,
         "pause_marquee": true,
-        "pause_scroller": true
+        "pause_scroller": true,
+        "after": "restore"
     },
     "feed": {
         "url": ""

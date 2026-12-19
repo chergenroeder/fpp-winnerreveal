@@ -31,6 +31,8 @@ On the right of the plugin page:
 - **Matrix**: choose the overlay model for your matrix.
 - **Results feed**: the address of your contest site's results feed and its token. The token is saved on the player (in `plugindata/`, readable only by root) and is never shown again.
 - **Screens**: the words, colours and seconds for each screen. The light count screen counts up for its own number of seconds and then holds.
+- **When the reveal ends, turn on**: whichever of Show Marquee and Matrix Scroller was on before, *Matrix Scroller only*, *Show Marquee only*, or nothing. Pick one by name if only one of them should ever run at a time.
+- **Animation frames/s**: how many times a second the matrix is redrawn (the smoothness of the count-up and the sparkles). 20 is plenty.
 - **At the end**: go blank after the winner's time; go blank **and start a playlist** (your main show, for example); or keep the winner up until **Stop**.
 - **End the reveal when another playlist starts** (on by default): on the winner screen, or while Step is waiting, starting any other playlist (your main show) clears the reveal and hands the matrix back.
 

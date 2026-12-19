@@ -206,6 +206,8 @@ def validate_config(cfg: dict) -> List[str]:
             errs.append("frames per second must be 1 to 60")
     except (TypeError, ValueError):
         errs.append("frames per second must be a number")
+    if g.get("after", "restore") not in ("restore", "scroller", "marquee", "none"):
+        errs.append("after must be restore, scroller, marquee or none")
     if g.get("end") not in ("off", "hold", "playlist"):
         errs.append("end must be off, hold or playlist")
     if g.get("end") == "playlist" and not str(g.get("end_playlist") or "").strip():
@@ -539,6 +541,24 @@ class RevealDaemon:
                 paused.append(key)
         return paused
 
+    def _after_reveal(self, paused: List[str], after: str):
+        """Turn the other matrix plugins back on as chosen: "restore" whichever
+        the reveal turned off, only "scroller" or only "marquee", or "none".
+        Only one of them should run at a time, so a named one is the only one."""
+        if after == "restore":
+            return self._resume_others(paused)
+        want = {"scroller": "pause_scroller", "marquee": "pause_marquee"}.get(after)
+        for key, name, cfg_url, out_url, body in self._others():
+            if key != want:
+                continue
+            code, data = http_json(cfg_url, timeout=1.5)
+            if code != 200 or not isinstance(data, dict):
+                log.warning("%s isn't running: can't turn it on after the reveal", name)
+                continue
+            if not bool((data.get("global") or {}).get("enable_output", True)):
+                c, resp = http_json(out_url, "POST", body(True), timeout=2)
+                log.info("%s output on after the reveal (%s)", name, c)
+
     def _resume_others(self, paused: List[str]):
         for key, name, cfg_url, out_url, body in self._others():
             if key in paused:
@@ -606,8 +626,8 @@ class RevealDaemon:
             if out is not None:
                 out.close(turn_off=True)
             out, screens = None, []
-            if paused:
-                self._resume_others(paused)
+            if paused is not None:
+                self._after_reveal(paused, cfg["global"].get("after", "restore"))
             paused = None
             log.info("Reveal finished (%s)", reason)
             g = cfg["global"]
