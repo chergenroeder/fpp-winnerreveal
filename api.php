@@ -10,7 +10,7 @@ function getEndpointsfppwinnerreveal() {
     $e = array();
     foreach (array('status', 'config', 'lineup', 'models', 'fonts', 'preview', 'version') as $p)
         $e[] = array('method' => 'GET', 'endpoint' => $p, 'callback' => 'fppwinnerrevealGet');
-    foreach (array('config', 'lineup', 'lineup/clear', 'fetch', 'feed/check', 'testmode', 'play', 'next', 'stop',
+    foreach (array('config', 'lineup', 'lineup/clear', 'lineup/random', 'fetch', 'feed/check', 'testmode', 'play', 'next', 'stop',
                    'daemon/stop', 'daemon/restart') as $p)
         $e[] = array('method' => 'POST', 'endpoint' => $p, 'callback' => 'fppwinnerrevealPost');
     $e[] = array('method' => 'POST', 'endpoint' => 'daemon/start', 'callback' => 'fppwinnerrevealDaemonStart');

@@ -269,7 +269,10 @@ class RevealTest(unittest.TestCase):
         self.assertEqual((code, r), (200, {"test_mode": True}))
         _, lu = self.call("lineup")
         self.assertTrue(lu["test"])
-        self.assertEqual(lu["places"][0]["name"], "The Test Family")   # the samples
+        self.assertEqual(len(lu["places"]), 3)            # made-up families to start
+        self.assertTrue(all(p["name"].endswith(" Family") and p["name"].split()[1] in wr.TEST_NAMES
+                            for p in lu["places"]))
+        self.call("config", {"global": {"test_randomize": False}})
         # Typed-in test names are saved to the test lineup only
         _, lu = self.call("lineup", {"rows": [{"name": "Grandma Test", "guess": 50}], "total": 49})
         self.assertEqual(lu["places"][0]["name"], "Grandma Test")
@@ -291,9 +294,23 @@ class RevealTest(unittest.TestCase):
         # Back on: the test names were kept
         self.call("testmode", {"test_mode": "toggle"})
         self.assertEqual(self.call("lineup")[1]["places"][0]["name"], "Grandma Test")
-        # Reset puts the samples back
-        _, lu = self.call("lineup/clear", {})
-        self.assertEqual(lu["places"][0]["name"], "The Test Family")
+        # Randomizing on play (the default) replaces them every time
+        self.call("config", {"global": {"test_randomize": True, "end": "off"}})
+        seen = set()
+        for _ in range(3):
+            code, r = self.call("play", {"mode": "auto"})
+            self.assertEqual(code, 200, r)
+            lu = self.call("lineup")[1]
+            seen.add((lu["total"], tuple(x["name"] for x in lu["rows"])))
+            self.call("stop", {})
+            self.wait(lambda: self.d.state == "idle")
+        self.assertEqual(len(seen), 3)
+        self.assertNotIn("Grandma Test", str(seen))
+        # The real lineup still untouched
+        self.call("testmode", {"test_mode": False})
+        self.assertEqual(self.call("lineup")[1]["rows"], real["lineup"]["rows"])
+        # Random names only in test mode
+        self.assertEqual(self.call("lineup/random", {})[0], 400)
 
     def test_test_mode_polls_feed(self):
         self.stub.feed = {"closed": False, "answer": None, "eligible_entries": 7, "standings": []}
@@ -318,6 +335,14 @@ class RevealTest(unittest.TestCase):
 
 
 class LineupTest(unittest.TestCase):
+    def test_random_test_lineup(self):
+        for _ in range(50):
+            lu = wr.random_test_lineup()
+            self.assertTrue(5000 <= lu["total"] <= 60000)
+            self.assertEqual(len({r["name"] for r in lu["rows"]}), 5)
+            self.assertEqual(len({r["guess"] for r in lu["rows"]}), 5)
+            self.assertEqual(len(lineup_places(lu)), 3)
+
     def test_closest_present_first_ties_keep_order(self):
         lu = {"total": 100, "rows": [{"name": "A", "guess": 110}, {"name": "B", "guess": 90},
                                      {"name": "C", "guess": 100, "present": False}, {"name": "D", "guess": 105},

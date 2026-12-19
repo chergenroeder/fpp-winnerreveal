@@ -5,6 +5,7 @@
         "fps": 20,
         "end": "off",
         "test_mode": false,
+        "test_randomize": true,
         "pause_marquee": true,
         "pause_scroller": true
     },

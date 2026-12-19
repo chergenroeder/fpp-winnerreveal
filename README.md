@@ -41,7 +41,7 @@ Use test mode to check everything before the night without touching the real res
 
 1. Turn on **Test mode** at the top of the plugin page, or run the FPP command **Winner Reveal - Test Mode** (On).
 2. The plugin checks the results feed right away and again every 30 seconds. The line beside **Check connection** says whether the feed is reachable and the token is accepted, whether voting is closed, how many eligible entries there are, and whether the light count is set. **Check connection** also works outside test mode.
-3. The list shows **test names**. It starts with three sample families, and you can type your own along with a test light count, then **Save lineup**. **Reset test names** puts the samples back.
+3. The list shows **made-up test names and a made-up light count**, so a test in front of the public never shows real families or the real number. The names are holiday names (The Twinkle Family, The Gingerbread Family, ...), and the count is anywhere from 5,000 to 60,000. With **New random names and light count every time it plays** ticked (the default), every Play, whether from the page, an FPP command or a playlist, draws a fresh set. **New random test names** draws one now. To use your own test names instead, untick that box, type them in, and **Save lineup**.
 4. **Play**, the FPP commands and your playlist all play the test names, so you can check the matrix, the timings, the Show Marquee and Matrix Scroller hand-off, and the playlist itself.
 5. Turn test mode off. The real lineup is exactly as you left it. In test mode, **Fetch results** only checks the connection and never changes the real lineup.
 

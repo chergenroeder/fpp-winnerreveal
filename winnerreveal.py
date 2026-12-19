@@ -44,11 +44,27 @@ DATA_DIR = os.path.join(MEDIA_DIR, "plugindata", PLUGIN_NAME)
 LINEUP_PATH = os.path.join(DATA_DIR, "lineup.json")
 TEST_LINEUP_PATH = os.path.join(DATA_DIR, "test_lineup.json")   # test mode's own names
 FEED_POLL_S = 30            # how often test mode checks the results feed
-SAMPLE_TEST_LINEUP = {"total": 10000, "source": "test", "rows": [
-    {"name": "The Test Family", "guess": 10050, "present": True},
-    {"name": "The Sample Family", "guess": 9900, "present": True},
-    {"name": "The Practice Family", "guess": 10500, "present": True},
-]}
+# Made-up holiday family names for public tests: obviously not real entrants
+TEST_NAMES = ["Snowflake", "Jingle", "Tinsel", "Gingerbread", "Mistletoe", "Candycane", "Sleighbell",
+              "Frostbite", "Peppermint", "Twinkle", "Evergreen", "Snowdrift", "Hollyberry", "Cocoa",
+              "Sugarplum", "Nutcracker", "Icicle", "Garland", "Reindeer", "Wreath", "Stocking", "Nog",
+              "Chestnut", "Fruitcake", "Blizzard", "Yuletide", "Snowglobe", "Marshmallow", "Pinecone", "Starlight"]
+
+
+def random_test_lineup(rng=None) -> dict:
+    """Made-up families and a made-up light count, different every time."""
+    import random
+    rng = rng or random.SystemRandom()
+    total = rng.randrange(5000, 60001)
+    names = rng.sample(TEST_NAMES, 5)
+    spread = max(200, total // 6)
+    guesses = set()
+    while len(guesses) < 5:
+        guesses.add(max(1, total + rng.randint(-spread, spread)))
+    rows = [{"name": f"The {n} Family", "guess": g, "present": True} for n, g in zip(names, guesses)]
+    return {"total": total, "rows": rows, "source": "test"}
+
+
 TOKEN_PATH = os.path.join(DATA_DIR, "feed_token")
 LOG_PATH = os.path.join(LOG_DIR, f"plugin-{PLUGIN_NAME}.log")
 API_HOST = os.environ.get("WR_API_HOST", "127.0.0.1")
@@ -214,7 +230,7 @@ class RevealDaemon:
         self._wake = threading.Event()
         self.cfg = load_config()
         self.lineup = self._load_lineup(LINEUP_PATH)
-        self.test_lineup = self._load_lineup(TEST_LINEUP_PATH, SAMPLE_TEST_LINEUP)
+        self.test_lineup = self._load_lineup(TEST_LINEUP_PATH, random_test_lineup())
         self.feed_check = {"at": None, "ok": None, "message": "Not checked yet."}
         self._last_poll = 0.0
         # Playback, owned by the loop thread; requests arrive through _request
@@ -305,7 +321,7 @@ class RevealDaemon:
 
     def _active(self, test: Optional[bool] = None):
         test = self.test_mode() if test is None else test
-        return ("test_lineup", TEST_LINEUP_PATH, SAMPLE_TEST_LINEUP) if test else ("lineup", LINEUP_PATH, None)
+        return ("test_lineup", TEST_LINEUP_PATH, random_test_lineup()) if test else ("lineup", LINEUP_PATH, None)
 
     def get_lineup(self, test: Optional[bool] = None) -> dict:
         attr, _, _ = self._active(test)
@@ -324,6 +340,12 @@ class RevealDaemon:
         with self._lock:
             setattr(self, attr, lu)
         return self.get_lineup(attr == "test_lineup")
+
+    def randomize_test(self) -> dict:
+        """New made-up test names and light count (test lineup only)."""
+        lu = self.set_lineup(random_test_lineup(), test=True)
+        log.info("Test names randomized")
+        return lu
 
     def clear_lineup(self) -> dict:
         attr, path, default = self._active()
@@ -437,6 +459,8 @@ class RevealDaemon:
     def play(self, mode: str = "auto") -> dict:
         mode = "step" if str(mode).lower() == "step" else "auto"
         cfg = self.get_config()
+        if self.test_mode() and cfg["global"].get("test_randomize", True):
+            self.randomize_test()     # a public test never shows the same names twice
         screens, problems = build_screens(cfg, self.get_lineup())
         if not cfg["global"].get("model"):
             problems.insert(0, "Choose the matrix (overlay model) first.")
@@ -726,6 +750,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(400, {"error": "; ".join(errs)}) if errs else self._send(200, {"status": "saved"})
         elif route == "lineup":
             self._send(200, d.set_lineup(body))
+        elif route == "lineup/random":
+            if not d.test_mode():
+                return self._send(400, {"error": "Random names are only for test mode."})
+            self._send(200, d.randomize_test())
         elif route == "lineup/clear":
             self._send(200, d.clear_lineup())
         elif route == "fetch":
