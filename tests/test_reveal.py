@@ -131,8 +131,10 @@ class RevealTest(unittest.TestCase):
         self.stub.scroller_output = True
         self.stub.scroller_log.clear()
         self.fpp.clears.clear()
+        self.fpp.playing = ""
+        self.fpp.started.clear()
         code, _ = self.call("config", {
-            "global": {"model": "Matrix", "fpp_host": self.fpp.host, "end": "off", "pause_marquee": True,
+            "global": {"model": "Matrix", "fpp_host": self.fpp.host, "end": "off", "end_playlist": "", "stop_on_playlist": True, "pause_marquee": True,
                        "pause_scroller": True},
             "feed": {"url": self.stub.base + "/api/reveal/lights", "token": TOKEN},
             "sequence": {"intro": {"seconds": 0.5}, "third": {"seconds": 0.5}, "second": {"seconds": 0.5},
@@ -211,6 +213,7 @@ class RevealTest(unittest.TestCase):
         self.call("fetch", {})
         self.call("config", {"global": {"pause_scroller": False}})
         self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state != "idle"))
         self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
         self.assertEqual(self.stub.scroller_log, [])
         self.call("config", {"global": {"pause_scroller": True}})
@@ -219,6 +222,7 @@ class RevealTest(unittest.TestCase):
         self.call("fetch", {})
         self.stub.marquee_output = False
         self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state != "idle"))
         self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
         self.assertEqual(self.stub.marquee_log, [])
 
@@ -248,6 +252,47 @@ class RevealTest(unittest.TestCase):
         self.assertTrue(self.wait(lambda: self.d.state == "idle"))
         self.assertEqual(self.fpp.state["Matrix"], 0)
         self.assertTrue(self.stub.marquee_output)
+
+    def test_end_starts_playlist(self):
+        self.call("fetch", {})
+        code, r = self.call("config", {"global": {"end": "playlist"}})
+        self.assertEqual(code, 400)                       # needs a playlist
+        self.call("config", {"global": {"end": "playlist", "end_playlist": "Main Show"}})
+        self.fpp.playing = "Winner Reveal"                # run from its own playlist...
+        self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state == "playing"))
+        self.fpp.playing = ""                             # ...which ends at once
+        self.assertTrue(self.wait(lambda: self.d.state == "idle", 10))
+        self.assertEqual(self.fpp.started, ["Main Show"])
+        self.assertEqual(self.fpp.state["Matrix"], 0)
+        self.assertTrue(self.stub.marquee_output and self.stub.scroller_output)
+        self.call("config", {"global": {"end": "off"}})
+
+    def test_stop_does_not_start_playlist(self):
+        self.call("fetch", {})
+        self.call("config", {"global": {"end": "playlist", "end_playlist": "Main Show"}})
+        self.call("play", {"mode": "step"})
+        self.assertTrue(self.wait(lambda: self.d.state == "waiting"))
+        self.call("stop", {})
+        self.assertTrue(self.wait(lambda: self.d.state == "idle"))
+        time.sleep(0.3)
+        self.assertEqual(self.fpp.started, [])
+        self.call("config", {"global": {"end": "off"}})
+
+    def test_held_winner_ends_when_show_starts(self):
+        self.call("fetch", {})
+        self.call("config", {"global": {"end": "hold"}})
+        self.fpp.playing = "Winner Reveal"
+        self.call("play", {"mode": "auto"})
+        self.assertTrue(self.wait(lambda: self.d.state == "playing"))
+        self.fpp.playing = ""
+        self.assertTrue(self.wait(lambda: self.d.state == "waiting", 10))
+        time.sleep(1.5)
+        self.assertEqual(self.d.state, "waiting")         # nothing started: the winner stays up
+        self.fpp.playing = "Main Show"                    # the winning family starts the show
+        self.assertTrue(self.wait(lambda: self.d.state == "idle", 4))
+        self.assertEqual(self.fpp.state["Matrix"], 0)
+        self.assertTrue(self.stub.marquee_output and self.stub.scroller_output)
 
     def test_play_refused_without_lineup(self):
         self.call("lineup/clear", {})

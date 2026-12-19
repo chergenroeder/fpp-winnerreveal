@@ -8,7 +8,7 @@ define('FPPWR_DAEMON_BASE', 'http://127.0.0.1:32341/api/plugin/winnerreveal/');
 
 function getEndpointsfppwinnerreveal() {
     $e = array();
-    foreach (array('status', 'config', 'lineup', 'models', 'fonts', 'preview', 'version') as $p)
+    foreach (array('status', 'config', 'lineup', 'models', 'playlists', 'fonts', 'preview', 'version') as $p)
         $e[] = array('method' => 'GET', 'endpoint' => $p, 'callback' => 'fppwinnerrevealGet');
     foreach (array('config', 'lineup', 'lineup/clear', 'lineup/random', 'fetch', 'feed/check', 'testmode', 'play', 'next', 'stop',
                    'daemon/stop', 'daemon/restart') as $p)

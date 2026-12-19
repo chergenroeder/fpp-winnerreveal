@@ -196,8 +196,10 @@ def validate_config(cfg: dict) -> List[str]:
             errs.append("frames per second must be 1 to 60")
     except (TypeError, ValueError):
         errs.append("frames per second must be a number")
-    if g.get("end") not in ("off", "hold"):
-        errs.append("end must be off or hold")
+    if g.get("end") not in ("off", "hold", "playlist"):
+        errs.append("end must be off, hold or playlist")
+    if g.get("end") == "playlist" and not str(g.get("end_playlist") or "").strip():
+        errs.append("choose the playlist to start when the reveal ends")
     seq = cfg.get("sequence") or {}
     for key in ("intro", "third", "second", "winner", "outro"):
         try:
@@ -533,6 +535,28 @@ class RevealDaemon:
                 c, resp = http_json(out_url, "POST", body(True), timeout=2)
                 log.info("%s output back on (%s)", name, c)
 
+    # ── FPP playlists ──
+    @staticmethod
+    def _fpp_playlist(host: str) -> Optional[str]:
+        """The playlist FPP is playing now ("" if none), or None if FPP didn't answer."""
+        code, st = http_json(f"http://{host}/api/fppd/status", timeout=1)
+        if code != 200 or not isinstance(st, dict):
+            return None
+        if str(st.get("status_name") or "") not in ("playing", "paused"):
+            return ""
+        return str((st.get("current_playlist") or {}).get("playlist") or "")
+
+    @staticmethod
+    def _start_playlist(host: str, name: str):
+        from urllib.parse import quote
+        code, resp = http_json(f"http://{host}/api/playlist/{quote(name, safe='')}/start", timeout=3)
+        (log.info if code == 200 else log.error)("Start playlist '%s': %s", name, code if code == 200 else resp)
+
+    def get_playlists(self) -> List[str]:
+        host = str(self.get_config()["global"].get("fpp_host") or "localhost")
+        code, data = http_json(f"http://{host}/api/playlists", timeout=2)
+        return sorted([str(x) for x in data if isinstance(x, str)], key=str.lower) if isinstance(data, list) else []
+
     # ── preview ──
     def preview(self, width: int, height: int) -> dict:
         from reveal.sequence import FADE_IN
@@ -563,7 +587,12 @@ class RevealDaemon:
         next_check = 0.0
         cfg = self.get_config()
 
-        def finish(reason: str):
+        started_during = ""          # the playlist that was playing when the reveal started
+        next_fpp_check = 0.0
+
+        def finish(reason: str, natural: bool = False):
+            """End the reveal. natural: it ran to its end (not Stop), so the
+            "start a playlist" ending applies."""
             nonlocal out, screens, paused
             if out is not None:
                 out.close(turn_off=True)
@@ -571,8 +600,11 @@ class RevealDaemon:
             if paused:
                 self._resume_others(paused)
             paused = None
-            self.state, self.screen_index, self.screen_keys = "idle", -1, []
             log.info("Reveal finished (%s)", reason)
+            g = cfg["global"]
+            if natural and g.get("end") == "playlist" and str(g.get("end_playlist") or "").strip():
+                self._start_playlist(str(g.get("fpp_host") or "localhost"), str(g["end_playlist"]).strip())
+            self.state, self.screen_index, self.screen_keys = "idle", -1, []
 
         while not self._stop.is_set():
             req = self._take_request()
@@ -610,6 +642,8 @@ class RevealDaemon:
                 font = FONTS.resolve(str(cfg["sequence"].get("font") or ""))[0]
                 for s in screens:
                     s.prepare(out.width, out.height, font, int(cfg["sequence"].get("min_font_size", 7)))
+                started_during = self._fpp_playlist(str(g.get("fpp_host") or "localhost")) or ""
+                next_fpp_check = time.monotonic() + 2.0
                 self.mode = req["mode"]
                 self.screen_keys = [s.key for s in screens]
                 idx, started = 0, time.monotonic()
@@ -619,7 +653,7 @@ class RevealDaemon:
                          ", ".join(self.screen_keys))
             elif req and req["do"] == "next" and screens:
                 if idx + 1 >= len(screens):
-                    finish("last screen, Next")
+                    finish("last screen, Next", natural=True)
                     continue
                 idx, started = idx + 1, time.monotonic()
                 self.screen_index, self.state = idx, "playing"
@@ -636,13 +670,24 @@ class RevealDaemon:
                     idx, started, t = idx + 1, time.monotonic(), 0.0
                     self.screen_index = idx
                     screen = screens[idx]
-                elif cfg["global"].get("end", "off") == "off":
-                    finish("done")
+                elif cfg["global"].get("end", "off") in ("off", "playlist"):
+                    finish("done", natural=True)
                     continue
                 else:
                     self.state = "waiting"
             elif self.mode == "step" and t >= screen.run_seconds():
                 self.state = "waiting"
+            # Waiting (the winner held up, or Step waiting for Next): when another
+            # playlist starts, e.g. the main show, the reveal gets out of its way
+            if self.state == "waiting" and cfg["global"].get("stop_on_playlist", True) \
+                    and time.monotonic() >= next_fpp_check:
+                next_fpp_check = time.monotonic() + 1.0
+                now_pl = self._fpp_playlist(str(cfg["global"].get("fpp_host") or "localhost"))
+                if now_pl and now_pl != started_during:
+                    finish(f"playlist '{now_pl}' started")
+                    continue
+                if now_pl is not None and now_pl != started_during:
+                    started_during = now_pl      # the reveal's own playlist ended
             try:
                 # Something else (another plugin on the same model) may turn the
                 # model off or start an effect on it: take it back
@@ -725,6 +770,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             self._send(200, d.get_lineup())
         elif route == "models":
             self._send(200, get_fpp_models(str(d.get_config()["global"].get("fpp_host") or "localhost")))
+        elif route == "playlists":
+            self._send(200, d.get_playlists())
         elif route == "fonts":
             self._send(200, sorted(FONTS.all().keys(), key=str.lower))
         elif route == "preview":

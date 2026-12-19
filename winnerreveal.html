@@ -109,10 +109,16 @@
           <div class="col-7"><label class="small" for="wr-end">At the end (Auto)</label>
             <select class="form-select form-select-sm" id="wr-end">
               <option value="off">Go blank after the winner's time</option>
+              <option value="playlist">Go blank, then start a playlist</option>
               <option value="hold">Keep the winner up until Stop</option></select></div>
           <div class="col-5"><label class="small" for="wr-fps">Frames/s</label>
             <input type="number" class="form-control form-control-sm" id="wr-fps" min="1" max="60"></div>
+          <div class="col-12 wr-hidden" id="wr-endpl-row"><label class="small" for="wr-endpl">Playlist to start</label>
+            <select class="form-select form-select-sm" id="wr-endpl"></select>
+            <div class="small text-muted">Starts after the winner's time in Auto, or after Next on the winner screen in Step. Stop doesn't start it.</div></div>
         </div>
+        <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="wr-stop-on-pl">
+          <label class="form-check-label small" for="wr-stop-on-pl">While the winner is held up (or Step is waiting), end the reveal as soon as any other playlist starts, e.g. your main show</label></div>
 
         <div class="wr-lbl">Results feed</div>
         <input type="url" class="form-control form-control-sm mb-1" id="wr-url" placeholder="https://vote.example.com/api/reveal/lights">
@@ -265,6 +271,9 @@
     $('#wr-pause-scroller').checked = g.pause_scroller !== false;
     $('#wr-test-random').checked = g.test_randomize !== false;
     $('#wr-end').value = g.end || 'off';
+    $('#wr-stop-on-pl').checked = g.stop_on_playlist !== false;
+    fillPlaylists(g.end_playlist || '');
+    $('#wr-endpl-row').classList.toggle('wr-hidden', $('#wr-end').value !== 'playlist');
     $('#wr-fps').value = g.fps;
     $('#wr-url').value = c.feed.url || '';
     $('#wr-token').value = '';
@@ -283,7 +292,7 @@
   function readConfig() {
     const num = (id) => Number(v(id));
     const out = {
-      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), pause_scroller: chk('#wr-pause-scroller'), end: v('#wr-end'), fps: num('#wr-fps') },
+      global: { model: v('#wr-model'), pause_marquee: chk('#wr-pause-marquee'), pause_scroller: chk('#wr-pause-scroller'), end: v('#wr-end'), end_playlist: v('#wr-endpl'), stop_on_playlist: chk('#wr-stop-on-pl'), fps: num('#wr-fps') },
       feed: { url: v('#wr-url').trim() },
       sequence: {
         font: v('#wr-font'), min_font_size: num('#wr-minfont'), guess_text: v('#wr-guess-text'),
@@ -308,6 +317,14 @@
     add('', '— choose the matrix (overlay model) —');
     models.forEach(m => add(m.name, `${m.name} (${m.width}×${m.height})`));
     if (cur && !models.some(m => m.name === cur)) add(cur, cur + ' (not found in FPP)');
+    sel.value = cur;
+  }
+  let playlists = [];
+  function fillPlaylists(cur) {
+    const sel = $('#wr-endpl'); sel.textContent = '';
+    const list = !cur || playlists.includes(cur) ? playlists : [cur, ...playlists];
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '— choose a playlist —'; sel.appendChild(o0);
+    list.forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = p; sel.appendChild(o); });
     sel.value = cur;
   }
   let fonts = [];
@@ -377,7 +394,7 @@
 
   async function loadAll() {
     try {
-      [models, fonts] = await Promise.all([api('models'), api('fonts')]);
+      [models, fonts, playlists] = await Promise.all([api('models'), api('fonts'), api('playlists').catch(() => [])]);
       showConfig(await api('config'));
       showLineup(await api('lineup'));
     } catch (e) { msg('Could not load: ' + e.message, 'danger'); }
@@ -430,6 +447,7 @@
     setTimeout(loadAll, 1800);
   }));
   $('#wr-total').addEventListener('input', refreshLocal);
+  $('#wr-end').addEventListener('change', () => $('#wr-endpl-row').classList.toggle('wr-hidden', $('#wr-end').value !== 'playlist'));
 
   loadAll();
   setInterval(loadStatus, 2000);

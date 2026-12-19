@@ -26,6 +26,9 @@ class FakeFPP:
         self.state = {name: 0 for name in models}
         self.effect = {name: False for name in models}   # a text effect running on the model
         self.clears = []
+        self.playlists = {"Main Show", "Winner Reveal"}
+        self.playing = ""                 # the playlist fppd is playing
+        self.started = []                 # playlists started through the API
         self.state_log = []                  # (name, state) in order
         self.frames = {name: 0 for name in models}
         self.last_frame = {}
@@ -53,6 +56,19 @@ class FakeFPP:
                 return (name if name in fake.models else None), (parts[5] if len(parts) > 5 else "")
 
             def do_GET(self):
+                if self.path == "/api/fppd/status":
+                    pl = fake.playing
+                    return self._json(200, {"status_name": "playing" if pl else "idle",
+                                            "current_playlist": {"playlist": pl or ""}})
+                if self.path == "/api/playlists":
+                    return self._json(200, sorted(fake.playlists))
+                if self.path.startswith("/api/playlist/") and self.path.endswith("/start"):
+                    name = unquote(self.path[len("/api/playlist/"):-len("/start")])
+                    if name not in fake.playlists:
+                        return self._json(404, {"Status": "Error"})
+                    fake.started.append(name)
+                    fake.playing = name
+                    return self._json(200, {"Status": "OK"})
                 if self.path.rstrip("/") == "/api/overlays/models":
                     return self._json(200, [{"Name": n, "width": w, "height": h, "isActive": fake.state[n]}
                                             for n, (w, h) in fake.models.items()])

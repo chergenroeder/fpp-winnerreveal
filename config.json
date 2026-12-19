@@ -4,6 +4,8 @@
         "model": "",
         "fps": 20,
         "end": "off",
+        "end_playlist": "",
+        "stop_on_playlist": true,
         "test_mode": false,
         "test_randomize": true,
         "pause_marquee": true,
