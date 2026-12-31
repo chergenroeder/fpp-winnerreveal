@@ -1,0 +1,22 @@
+# The Show Ballot website. The "proxy" project's Caddy gives it HTTPS.
+name: showballot
+services:
+  showballot-site:
+    image: caddy:2-alpine
+    container_name: showballot-site
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/data, /config]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./public:/srv:ro
+    networks:
+      - web
+
+networks:
+  web:
+    external: true

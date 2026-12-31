@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Show Ballot: contests and votes for light shows</title>
+<meta name="description" content="A voting site for holiday light shows. Run light-count contests, song votes and ratings, and let visitors join from a QR code. Coming soon.">
+<meta property="og:title" content="Show Ballot">
+<meta property="og:description" content="Contests and votes for your holiday light show. Coming soon.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://showballot.chuckhergenroeder.com/">
+<meta property="og:image" content="https://showballot.chuckhergenroeder.com/img/share.jpg">
+<link rel="canonical" href="https://showballot.chuckhergenroeder.com/">
+<link rel="icon" type="image/svg+xml" href="img/icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <svg class="scene" viewBox="0 0 1440 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <g fill="#fff" opacity=".8" id="flakes"></g>
+    <path d="M0 330Q200 250 430 320T900 290T1440 320V560H0Z" fill="#1d6470"/>
+    <g fill="#0b3540"><path d="M70 470V300L190 215L310 300V470Z"/><path d="M1120 470V310H1080L1230 200L1380 310H1340V470Z"/></g>
+    <g fill="#ffd98a"><path d="M115 335h48v52h-48zM215 335h48v52h-48zM1165 340h50v54h-50zM1250 340h50v54h-50z"/></g>
+    <path d="M56 312L190 217L324 312M1076 314L1230 201L1384 314" fill="none" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
+    <g id="bulbs"></g>
+    <g fill="#1f5a45"><path d="M335 480L385 310L435 480ZM1010 480L1055 330L1100 480ZM12 490L45 370L78 490ZM1385 490L1415 380L1445 490Z"/></g>
+    <g fill="#174536"><path d="M385 310L435 480H385ZM1055 330L1100 480H1055Z"/></g>
+    <path d="M0 470Q260 420 620 462T1440 440V560H0Z" fill="#cfe3e8"/>
+    <path d="M0 512Q420 470 800 505T1440 492V560H0Z" fill="#fff"/>
+  </svg>
+  <div class="in">
+    <nav aria-label="Main"><b><img src="img/icon.svg" alt="" width="36" height="36">Show Ballot</b><a href="#ask">Questions</a><a href="#reveal">Winner reveal</a><a href="#manage">Managing it</a><a href="#fair">Fair play</a><a class="keep" href="#soon">Coming soon</a></nav>
+    <div class="say">
+      <h1>Let your visitors vote on your light show</h1>
+      <p>Show Ballot is a voting site for holiday light shows. Run a guess-the-lights contest, let people pick the next song, and find out which part they loved most.</p>
+      <div class="cta"><a class="btn" href="#try">Try a sample vote</a><a class="btn alt" href="#soon">Coming soon</a></div>
+    </div>
+    <div class="stage" id="try">
+      <div class="yard"><div class="board"><strong>Guess our lights!</strong><img src="img/qr.svg" alt="QR code for this website" width="216" height="216"><span>Scan to enter</span></div></div>
+      <div class="phone"><div class="screen"><div class="show">Smith Family Lights</div><form class="vote" id="vote" novalidate aria-live="polite"></form></div></div>
+    </div>
+  </div>
+</header>
+<div class="floor"><div class="in"><div class="pick" id="pick" role="group" aria-label="Choose a sample vote"></div><p>This is a sample for a made-up show. Nothing you enter leaves this page.</p></div></div>
+
+<main>
+<section class="band" id="ask" style="background:#fff;padding-top:clamp(28px,4vw,48px)"><div class="in">
+  <h2>Ask it the way that fits</h2>
+  <p class="lead">Choose from five kinds of question, and put as many as you like in one ballot.</p>
+  <ul class="kinds">
+    <li><img src="img/q-number.webp" alt="A number question: How many lights do you count?" width="676" height="524"><h3>Guess a number</h3><p>The closest guess wins, and a tie goes to whoever entered first.</p></li>
+    <li><img src="img/q-one.webp" alt="A list of songs with one picked" width="676" height="524"><h3>Pick one</h3><p>Choose the next song, a theme or a favorite display.</p></li>
+    <li><img src="img/q-several.webp" alt="A list of songs with several picked" width="676" height="524"><h3>Pick several</h3><p>Set the most picks each person can have.</p></li>
+    <li><img src="img/q-stars.webp" alt="Star ratings for parts of a display" width="676" height="524"><h3>Rate each one</h3><p>One to five stars for every part of the show.</p></li>
+    <li><img src="img/q-text.webp" alt="A text box for a song request" width="676" height="524"><h3>Answer in words</h3><p>Good for song requests. Matching answers are counted together.</p></li>
+    <li><img src="img/q-search.webp" alt="A search box narrowing a long song list" width="676" height="524"><h3>Search a long list</h3><p>Big song lists get a search box that forgives small typos.</p></li>
+  </ul>
+</div></section>
+
+<section class="band real" id="reveal"><div class="in two">
+  <video id="film" controls muted loop playsinline preload="none" poster="img/reveal.jpg" src="img/reveal.mp4" aria-label="A winner reveal on an LED matrix: third place, second place, the real light count, then the winner with confetti"></video>
+  <div><h2>Reveal the winner on your matrix</h2><p>Winner Reveal is a companion plugin for Falcon Player (FPP). It loads the closest guesses from Show Ballot, counts up to the real number and lights up the winner’s name.</p><p>You can get it now and type the names in yourself.</p><a class="btn alt" href="https://github.com/chergenroeder/fpp-winnerreveal">Winner Reveal on GitHub</a></div>
+</div></section>
+
+<section class="band" id="manage"><div class="in">
+  <h2>Run it all from one place</h2>
+  <div class="tabs" id="tabs" role="group" aria-label="Choose a screen to see"></div>
+  <div class="shot"><img id="shot" src="img/tab-list.webp" width="1650" height="1080" alt=""></div>
+  <p class="lead" id="cap" aria-live="polite"></p>
+  <p class="lead" style="font-size:15px">These screens use a made-up show with made-up entries. Details may change before release.</p>
+</div></section>
+
+<section class="band fair" id="fair"><div class="in">
+  <h2>Keep it fair, and keep it private</h2>
+  <ul>
+    <li>Allow one entry per email address, household or device.</li>
+    <li>For a neighborhood contest, count only the streets you list.</li>
+    <li>See entries that share a network or device, and void any that aren’t right.</li>
+    <li>Number guesses stay hidden until voting closes, so nobody can copy them.</li>
+    <li>Set opening and closing times, and share the results only if you want to.</li>
+    <li>Pick a date to erase names, emails, phones and addresses. The totals stay.</li>
+  </ul>
+</div></section>
+
+<section class="band go" id="soon"><div class="in">
+  <h2>Coming soon for other light shows</h2>
+  <p>Show Ballot started as the voting site for Lights at Twin Lakes. It’s now being turned into a version any show can use with its own name, logo and colors. This page will have the setup steps when it’s ready.</p>
+  <p>Until then, two related FPP plugins are ready to use.</p>
+  <div class="cta"><a class="btn" href="https://github.com/chergenroeder/fpp-winnerreveal">Get Winner Reveal</a><a class="btn alt" href="https://showmarquee.chuckhergenroeder.com">See Show Marquee</a></div>
+</div></section>
+</main>
+<footer><div class="in"><span>Show Ballot by Chuck Hergenroeder</span><a href="https://github.com/chergenroeder">GitHub</a><a href="https://showmarquee.chuckhergenroeder.com">Show Marquee</a></div></footer>
+<script src="site.js"></script>
+</body>
+</html>
