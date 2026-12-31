@@ -13,8 +13,8 @@ const V=[
   form:`<h3>Guess the light count</h3><p>How many lights are in this year’s show? The closest guess wins a gift basket.</p><label class="num">Your guess<input name="a" type="text" inputmode="numeric" autocomplete="off" maxlength="9"></label>`,
   done(f){const n=+f.get("a").replace(/[,\s]/g,"");if(!Number.isInteger(n)||n<1||n>1e6)return"";const d=Math.abs(n-REAL),s=x=>x.toLocaleString("en-US");
    return `<h3>Your guess is in!</h3><p>You guessed ${s(n)}. In a real contest, the answer stays hidden until voting closes.</p><div class="big">Real light count<b>${s(REAL)}</b>${d?`You were off by ${s(d)}.`:"Exactly right!"}</div>`}},
- {name:"Pick a song",miss:"Pick a song first.",
-  form:`<h3>Pick our next song</h3><p>The winner joins the show next week.</p><fieldset aria-label="Songs">${songs.map((s,i)=>radio(i,s[0])).join("")}</fieldset>`,
+ {name:"Favorite song",miss:"Pick a song first.",
+  form:`<h3>Your favorite song</h3><p>Which one did you like best?</p><fieldset aria-label="Songs">${songs.map((s,i)=>radio(i,s[0])).join("")}</fieldset>`,
   done(f){if(!f.has("a"))return"";const i=+f.get("a");return `<h3>Thanks for voting!</h3><p>Here’s how it looks so far.</p>`+bars(songs.map((s,j)=>[s[0],s[1]+(i===j)]),i)}},
  {name:"Rate the show",miss:"Rate at least one part.",
   form:`<h3>Rate this year’s display</h3><p>What did you think of each part?</p>${parts.map((p,i)=>`<div class="rate"><span>${p[0]}</span><span class="stars" role="radiogroup" aria-label="${p[0]}">${[5,4,3,2,1].map(n=>`<input type="radio" id="s${i}${n}" name="r${i}" value="${n}" aria-label="${n} star${n>1?"s":""}"><label for="s${i}${n}">★</label>`).join("")}</span></div>`).join("")}`,
