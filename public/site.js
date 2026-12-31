@@ -23,7 +23,7 @@ let at=0;const F=$("vote");
 function open(i){at=i;F.innerHTML=V[i].form+`<p class="oops" hidden></p><button class="send">${i?"Vote":"Submit"}</button>`;F.scrollTop=0;document.querySelectorAll("[data-i]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.i==i))}
 $("pick").innerHTML=V.map((v,i)=>`<button type="button" data-i="${i}">${v.name}</button>`).join("");
 $("pick").addEventListener("click",e=>{const b=e.target.closest("button");if(b)open(+b.dataset.i)});
-F.addEventListener("submit",e=>{e.preventDefault();if(!F.querySelector(".send"))return;const h=V[at].done(new FormData(F));if(h){F.innerHTML=h+again;F.scrollTop=0}else{const o=F.querySelector(".oops");o.textContent=V[at].miss;o.hidden=false;o.scrollIntoView({block:"nearest"})}});
+F.addEventListener("submit",e=>{e.preventDefault();if(!F.querySelector(".send"))return;const h=V[at].done(new FormData(F));if(h){window.umami?.track("Sample vote",{kind:V[at].name});F.innerHTML=h+again;F.scrollTop=0}else{const o=F.querySelector(".oops");o.textContent=V[at].miss;o.hidden=false;o.scrollIntoView({block:"nearest"})}});
 F.addEventListener("click",e=>{if(e.target.closest("[data-again]"))open(at)});
 open(0);
 const S=[["list","Your ballots","See every ballot, whether it’s live, and how many entries it has."],
@@ -33,7 +33,7 @@ const S=[["list","Your ballots","See every ballot, whether it’s live, and how 
  ["results","See results","Charts update as votes come in. Download everything as a spreadsheet file."],
  ["entries","Find the winner","Enter the real number and the guesses are ranked, closest first."],
  ["links","Track links & QR codes","Make a separate link and QR code for each place you share a ballot, such as a social post, an email or a printed sign. You’ll see how many times each one is opened."]];
-$("tabs").innerHTML=S.map((t,i)=>`<button type="button" data-t="${i}">${t[1]}</button>`).join("");
+$("tabs").innerHTML=S.map((t,i)=>`<button type="button" data-t="${i}" data-umami-event="Screen tab" data-umami-event-tab="${t[1]}">${t[1]}</button>`).join("");
 function tab(i){$("shot").src=`img/tab-${S[i][0]}.webp`;$("shot").alt=`Show Ballot screen: ${S[i][1]}`;$("cap").textContent=S[i][2];document.querySelectorAll("[data-t]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t==i))}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(b)tab(+b.dataset.t)});tab(0);
 // The reveal plays by itself the first time it is on screen

@@ -15,4 +15,6 @@ To put a change to the pages live after pushing it:
 
     git -C /opt/showballot-site pull
 
+Visits and button presses are counted by Umami, at https://stats.chuckhergenroeder.com. A link or button with `data-umami-event` is counted under that name.
+
 After a change to `Caddyfile` or `docker-compose.yml`, also run `docker compose up -d --force-recreate` there.

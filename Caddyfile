@@ -10,7 +10,7 @@
   encode gzip
   header {
     Strict-Transport-Security "max-age=31536000"
-    Content-Security-Policy "default-src 'none'; img-src 'self'; media-src 'self'; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+    Content-Security-Policy "default-src 'none'; img-src 'self'; media-src 'self'; font-src 'self'; script-src 'self' https://stats.chuckhergenroeder.com; connect-src https://stats.chuckhergenroeder.com; style-src 'self' 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
     X-Content-Type-Options nosniff
     Referrer-Policy strict-origin-when-cross-origin
   }
