@@ -32,7 +32,7 @@ const S=[["list","Your ballots","See every ballot, whether it’s live, and how 
  ["contest","Share it","Every ballot gets a short link and a QR code that prints sharp at any size."],
  ["results","See results","Charts update as votes come in. Download everything as a spreadsheet file."],
  ["entries","Find the winner","Enter the real number and the guesses are ranked, closest first."],
- ["links","Track your signs","Give each sign or post its own link to see which one brings people in."]];
+ ["links","Track links & QR codes","Make a separate link and QR code for each place you share a ballot, such as a social post, an email or a printed sign. You’ll see how many times each one is opened."]];
 $("tabs").innerHTML=S.map((t,i)=>`<button type="button" data-t="${i}">${t[1]}</button>`).join("");
 function tab(i){$("shot").src=`img/tab-${S[i][0]}.webp`;$("shot").alt=`Show Ballot screen: ${S[i][1]}`;$("cap").textContent=S[i][2];document.querySelectorAll("[data-t]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.t==i))}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(b)tab(+b.dataset.t)});tab(0);
